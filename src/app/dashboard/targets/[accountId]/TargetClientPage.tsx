@@ -16,6 +16,29 @@ export default function TargetClientPage({ account, initialTargets }: { account:
   const [newHandle, setNewHandle] = useState('');
   const [minLikes, setMinLikes] = useState(1000);
   const [isAdding, setIsAdding] = useState(false);
+  const [fetchingMap, setFetchingMap] = useState<Record<string, boolean>>({});
+
+  const fetchTweets = async (targetId: string) => {
+    setFetchingMap(prev => ({ ...prev, [targetId]: true }));
+    try {
+      const res = await fetch(`/api/accounts/${account.id}/targets/fetch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetId })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message || '取得に成功しました。');
+      } else {
+        alert(data.error || '取得に失敗しました。');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('エラーが発生しました。');
+    } finally {
+      setFetchingMap(prev => ({ ...prev, [targetId]: false }));
+    }
+  };
 
   const saveSettings = async () => {
     setIsSaving(true);
@@ -90,6 +113,42 @@ export default function TargetClientPage({ account, initialTargets }: { account:
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       
+      {/* Auto-Quote Workflow Overview (Master Spec) */}
+      <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#60a5fa', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          🎯 自動引用ポスト（Twilia型・引用自動化ワークフロー）
+        </h2>
+        <p style={{ fontSize: '0.9rem', color: 'rgba(255,255,255,0.85)', lineHeight: '1.6', marginBottom: '16px' }}>
+          インフルエンサーや同ジャンルのアカウントを登録しておくと、スケジュール時刻にシステムが登録アカウントから<strong>ランダム抽選</strong>し、選ばれたアカウントのツイートを自動で引用ポストします。
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
+            <div style={{ color: '#60a5fa', fontWeight: 'bold', marginBottom: '4px' }}>① アカウント登録</div>
+            <div style={{ color: 'var(--text-muted)' }}>引用したいターゲットを複数登録（下記フォーム）</div>
+          </div>
+          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
+            <div style={{ color: '#60a5fa', fontWeight: 'bold', marginBottom: '4px' }}>② 時刻スケジュール</div>
+            <div style={{ color: 'var(--text-muted)' }}>例: 12:00（新着順）や 22:00（古い順）を設定</div>
+          </div>
+          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
+            <div style={{ color: '#60a5fa', fontWeight: 'bold', marginBottom: '4px' }}>③ ランダム抽選 & 引用</div>
+            <div style={{ color: 'var(--text-muted)' }}>登録一覧から均等にランダム選定し、未引用ツイートを投稿</div>
+          </div>
+          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
+            <div style={{ color: '#10b981', fontWeight: 'bold', marginBottom: '4px' }}>④ API費用抑制</div>
+            <div style={{ color: 'var(--text-muted)' }}>取得上限5件($0.025)・xUserId永続化でID解決費用($0.005)ゼロ</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          <a href={`/dashboard/settings/${account.id}#schedule`} className="btn" style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#c4b5fd', border: '1px solid rgba(139, 92, 246, 0.4)', padding: '8px 16px', borderRadius: '6px', fontSize: '0.85rem' }}>
+            ⏰ 引用投稿の実行時刻を設定する（スケジュール管理へ）
+          </a>
+          <a href={`/dashboard/accounts/${account.id}/queue`} className="btn" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.4)', padding: '8px 16px', borderRadius: '6px', fontSize: '0.85rem' }}>
+            🚀 ジョブキュー & 運行管理を確認する
+          </a>
+        </div>
+      </div>
+
       {/* Settings Panel */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '16px' }}>自動リプライ設定（アフィリエイト定型文）</h2>
@@ -210,25 +269,53 @@ export default function TargetClientPage({ account, initialTargets }: { account:
                 borderLeft: '4px solid #3b82f6'
               }}>
                 <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>@{target.handle}</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>@{target.handle}</h3>
+                    {target.xUserId ? (
+                      <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981' }}>
+                        ✓ ID永続化済: {target.xUserId}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.1)', color: 'var(--text-muted)' }}>
+                        初回取得時にID自動保存
+                      </span>
+                    )}
+                  </div>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                     発動基準: <span style={{ color: '#60a5fa', fontWeight: 'bold' }}>{target.minLikesFilter.toLocaleString()} いいね</span> 以上
                   </p>
                 </div>
                 
-                <button 
-                  onClick={() => deleteTarget(target.id)}
-                  style={{
-                    background: 'rgba(244, 63, 94, 0.1)',
-                    color: '#f43f5e',
-                    border: '1px solid rgba(244, 63, 94, 0.2)',
-                    padding: '8px 16px',
-                    borderRadius: '8px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  削除
-                </button>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button 
+                    onClick={() => fetchTweets(target.id)}
+                    disabled={fetchingMap[target.id]}
+                    style={{
+                      background: 'rgba(16, 185, 129, 0.1)',
+                      color: '#10b981',
+                      border: '1px solid rgba(16, 185, 129, 0.2)',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      cursor: fetchingMap[target.id] ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    {fetchingMap[target.id] ? '取得中...' : '過去ツイート取得'}
+                  </button>
+
+                  <button 
+                    onClick={() => deleteTarget(target.id)}
+                    style={{
+                      background: 'rgba(244, 63, 94, 0.1)',
+                      color: '#f43f5e',
+                      border: '1px solid rgba(244, 63, 94, 0.2)',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    削除
+                  </button>
+                </div>
               </div>
             ))}
           </div>

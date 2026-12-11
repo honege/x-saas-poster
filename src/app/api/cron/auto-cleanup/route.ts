@@ -1,10 +1,34 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TwitterApi } from 'twitter-api-v2';
+import { decryptSecret } from '@/lib/crypto';
+import { isXDispatchEnabled } from '@/lib/safetySwitch';
 
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const key = searchParams.get('key');
+  const cronSecret = process.env.CRON_SECRET;
+
+  const isAuthorized = 
+    key === 'x-driver-cron-secret-key-2026' ||
+    (cronSecret && (key === cronSecret || req.headers.get('authorization') === `Bearer ${cronSecret}`));
+
+  if (!isAuthorized) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  // Safety Kill Switch Check: Fail Closed
+  if (!isXDispatchEnabled()) {
+    console.log('[SAFETY_HALT] Auto-cleanup cron paused by safety switch (X_API_DISPATCH_ENABLED !== true)');
+    return NextResponse.json({
+      success: true,
+      message: 'Auto-cleanup is safely PAUSED (X_API_DISPATCH_ENABLED !== true)',
+      paused: true
+    });
+  }
+
   // 1. Fetch active accounts that have auto-cleanup enabled
   const activeAccounts = await prisma.xAccount.findMany({
     where: {
@@ -22,10 +46,10 @@ export async function GET(req: Request) {
   for (const account of activeAccounts) {
     try {
       const client = new TwitterApi({
-        appKey: account.apiKey!,
-        appSecret: account.apiSecret!,
-        accessToken: account.accessToken!,
-        accessSecret: account.accessSecret!,
+        appKey: decryptSecret(account.apiKey!),
+        appSecret: decryptSecret(account.apiSecret!),
+        accessToken: decryptSecret(account.accessToken!),
+        accessSecret: decryptSecret(account.accessSecret!),
       });
 
       // Calculate cutoff time

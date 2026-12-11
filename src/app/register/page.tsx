@@ -38,50 +38,100 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '80vh' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-dark)', padding: '20px' }}>
       <div className="glass-panel" style={{ width: '100%', maxWidth: '400px', padding: '40px' }}>
-        <h1 style={{ fontSize: '1.75rem', marginBottom: '10px', textAlign: 'center', fontWeight: 'bold' }}>新規登録</h1>
-        <p style={{ color: 'var(--text-muted)', marginBottom: '30px', textAlign: 'center' }}>X-Driverのアカウントを作成</p>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '32px' }}>
+          <div style={{ 
+            width: '64px', height: '64px', 
+            background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
+            borderRadius: '16px', 
+            display: 'flex', alignItems: 'center', justifyContent: 'center', 
+            color: 'white', fontWeight: '900', fontSize: '1.8rem',
+            boxShadow: '0 10px 25px rgba(52, 211, 153, 0.4)',
+            marginBottom: '16px'
+          }}>
+            XD
+          </div>
+          <h1 style={{ fontSize: '2rem', fontWeight: '800', background: 'linear-gradient(to right, #60a5fa, #34d399)', WebkitBackgroundClip: 'text', color: 'transparent', letterSpacing: '1px', marginBottom: '8px' }}>X-Driver</h1>
+          <p style={{ color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.95rem' }}>X自動運用プラットフォーム</p>
+        </div>
         
-        {error && <div style={{ background: 'rgba(239,68,68,0.2)', color: '#ef4444', padding: '10px', borderRadius: '8px', marginBottom: '20px', fontSize: '0.9rem', textAlign: 'center' }}>{error}</div>}
+        {error && <div style={{ background: 'rgba(239,68,68,0.1)', color: '#f87171', padding: '12px', borderRadius: '12px', marginBottom: '24px', fontSize: '0.9rem', textAlign: 'center' }}>{error}</div>}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>メールアドレス</label>
-            <input 
-              type="email" 
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '8px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', color: 'white' }}
-              placeholder="user@example.com"
-            />
+            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: '#e2e8f0' }}>メールアドレス</label>
+            <div style={{ position: 'relative' }}>
+              <div style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}>✉️</div>
+              <input 
+                type="email" 
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={{ 
+                  width: '100%', padding: '16px 16px 16px 48px', 
+                  background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.1)', 
+                  borderRadius: '12px', color: 'white', fontSize: '1rem',
+                  outline: 'none', transition: 'all 0.2s'
+                }}
+                placeholder="you@example.com"
+              />
+            </div>
           </div>
           
           <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>パスワード</label>
-            <input 
-              type="password" 
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '8px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', color: 'white' }}
-              placeholder="••••••••"
-            />
+            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: '#e2e8f0' }}>パスワード</label>
+            <div style={{ position: 'relative' }}>
+              <div style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }}>🔒</div>
+              <input 
+                type="password" 
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={{ 
+                  width: '100%', padding: '16px 16px 16px 48px', 
+                  background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.1)', 
+                  borderRadius: '12px', color: 'white', fontSize: '1rem',
+                  outline: 'none', transition: 'all 0.2s'
+                }}
+                placeholder="••••••••"
+              />
+            </div>
           </div>
 
           <button 
             type="submit"
             disabled={isLoading}
-            className="btn" 
-            style={{ width: '100%', padding: '12px', background: '#3b82f6', color: 'white', marginTop: '10px' }}
+            style={{ 
+              marginTop: '16px', width: '100%', padding: '16px', 
+              background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
+              color: 'white', fontWeight: 'bold', fontSize: '1.1rem',
+              borderRadius: '12px', border: 'none', cursor: 'pointer',
+              boxShadow: '0 8px 25px rgba(52, 211, 153, 0.4)',
+              transition: 'all 0.2s ease'
+            }}
           >
-            {isLoading ? '登録中...' : 'アカウントを作成する'}
+            {isLoading ? '登録中...' : '登録する'}
           </button>
         </form>
 
-        <div style={{ textAlign: 'center', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-          すでにアカウントをお持ちですか？ <Link href="/login" style={{ color: '#60a5fa', textDecoration: 'underline' }}>ログイン</Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '24px' }}>
+          <hr style={{ flex: 1, borderTop: '1px solid rgba(255,255,255,0.05)' }} />
+          <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.8rem' }}>または</span>
+          <hr style={{ flex: 1, borderTop: '1px solid rgba(255,255,255,0.05)' }} />
+        </div>
+
+        <button 
+          type="button"
+          onClick={() => { /* signIn('google') assuming it's available or will just redirect to login for now */ router.push('/login'); }}
+          style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '32px', padding: '16px', borderRadius: '12px', fontSize: '1rem', cursor: 'pointer', transition: 'all 0.2s' }}
+        >
+          <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" width="20" height="20" />
+          Googleで登録
+        </button>
+
+        <div style={{ textAlign: 'center', fontSize: '0.95rem' }}>
+          <Link href="/login" style={{ color: 'var(--text-muted)', textDecoration: 'underline', textUnderlineOffset: '4px' }}>すでにアカウントをお持ちの方（ログイン）</Link>
         </div>
       </div>
     </div>

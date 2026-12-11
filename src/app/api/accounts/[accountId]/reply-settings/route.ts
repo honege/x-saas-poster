@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { sanitizeAccountForClient } from '@/lib/accountSanitizer';
 
 export async function PUT(
   req: Request,
@@ -30,7 +31,7 @@ export async function PUT(
       }
     });
 
-    return NextResponse.json(updatedAccount);
+    return NextResponse.json(sanitizeAccountForClient(updatedAccount));
   } catch (error) {
     console.error('[REPLY_SETTINGS_PUT]', error);
     return new NextResponse('Internal Error', { status: 500 });

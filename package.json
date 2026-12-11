@@ -7,9 +7,14 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "npm run test:mock && npm run test:real-db",
+    "test:mock": "npx tsx --test tests/jobQueueService.test.ts tests/workerService.test.ts tests/autoPostPipeline.test.ts tests/autoQuotePipeline.test.ts tests/scheduleCoordinator.test.ts tests/mediaUpload.test.ts tests/buzzMonitor.test.ts tests/finalIntegration.test.ts tests/verifyCredentials.test.ts tests/testPost.test.ts tests/phase10SafetyVerification.test.ts tests/phase12FullIntegration.test.ts tests/phase13Simulation.test.ts tests/phase15Precision.test.ts tests/lineNotificationReliability.test.ts tests/safetySwitch.test.ts tests/singlePostTestMode.test.ts tests/quotePostComprehensiveMock.test.ts tests/staleBurstPrevention.test.ts tests/oauthFlow.test.ts tests/testPostApproval.test.ts tests/phase7DedicatedQuoteIntegration.test.ts tests/phase7HandleNormalizationRegression.test.ts tests/phase7ReadAuthorizationIntegration.test.ts",
+    "test:real-db": "npx tsx --test --test-concurrency=1 tests/realPostgresVerification.test.ts tests/migrationRehearsal.test.ts tests/backupVerification.test.ts tests/realPostgresApproval.test.ts tests/phase6CsvStockAutoPost.test.ts tests/phase6ScopedCronWorker.test.ts tests/realPostgresPhase7Quote.test.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@google/generative-ai": "^0.24.1",
     "@next-auth/prisma-adapter": "^1.0.7",
     "@prisma/client": "^5.22.0",
@@ -30,10 +35,14 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/papaparse": "^5.5.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "embedded-postgres": "^18.4.0-beta.17",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
-    "typescript": "^5"
+    "pg": "^8.23.1",
+    "typescript": "^5",
+    "vercel": "^54.20.0"
   }
 }

@@ -1,0 +1,24 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/daily-schedule",
+      "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/cron/worker",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/auto-reply",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/scoped-stock-worker",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/scoped-quote-worker",
+      "schedule": "* * * * *"
+    }
+  ]
+}

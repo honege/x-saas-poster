@@ -23,8 +23,10 @@ export const authOptions: NextAuthOptions = {
           throw new Error("メールアドレスとパスワードを入力してください");
         }
         
+        const normalizedEmail = credentials.email.trim().toLowerCase();
+
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email }
+          where: { email: normalizedEmail }
         });
 
         if (!user || !user.password) {
@@ -47,8 +49,21 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     async session({ session, token }) {
       if (session.user && token.sub) {
-        // @ts-ignore
         session.user.id = token.sub;
+
+        // DB実在確認による整合性保証（古いJWTや削除済みユーザーの検知）
+        try {
+          const dbUser = await prisma.user.findUnique({
+            where: { id: token.sub },
+            select: { id: true }
+          });
+          if (!dbUser) {
+            session.user.id = "";
+            session.invalidUser = true;
+          }
+        } catch (error) {
+          console.error("[NextAuth] Session user verification failed:", error);
+        }
       }
       return session;
     },

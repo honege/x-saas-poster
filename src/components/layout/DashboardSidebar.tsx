@@ -3,32 +3,78 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams, useParams } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useState, useEffect, useRef } from "react";
+import { useAccount } from "@/components/AccountContext";
 
 type SidebarProps = {
   user: { name?: string | null; email?: string | null; subscriptionTier: string };
-  accounts: any[];
+  accounts?: any[];
 };
 
-export default function DashboardSidebar({ user, accounts }: SidebarProps) {
+export default function DashboardSidebar({ user, accounts: initialAccounts }: SidebarProps) {
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
   const params = useParams();
 
+  const {
+    accounts: contextAccounts,
+    selectedAccountId: contextSelectedId,
+    setSelectedAccountId,
+  } = useAccount();
+
+  const accounts = contextAccounts.length > 0 ? contextAccounts : initialAccounts || [];
+
   // URLから現在のaccountIdを取得する
-  const selectedAccountId = 
-    (params?.accountId as string) || 
-    (params?.id as string) || 
-    searchParams?.get("accountId") || 
-    (accounts.length > 0 ? accounts[0].id : undefined);
+  const pathAccountId = (params?.accountId as string) || (params?.id as string);
+  const queryAccountId = searchParams?.get("accountId");
+  const isInitialMountRef = useRef(true);
+
+  // ContextとURLの同期: パスパラメータ (/accounts/[id]/...) が変わった時、または初回マウント時のみ同期
+  // クライアント側切り替え時に古いsearchParamsでContextを上書きしない
+  useEffect(() => {
+    if (pathAccountId && pathAccountId !== contextSelectedId) {
+      setSelectedAccountId(pathAccountId);
+    } else if (isInitialMountRef.current && queryAccountId && queryAccountId !== contextSelectedId) {
+      setSelectedAccountId(queryAccountId);
+    }
+    isInitialMountRef.current = false;
+  }, [pathAccountId, queryAccountId, contextSelectedId, setSelectedAccountId]);
+
+  const selectedAccountId = contextSelectedId || pathAccountId || queryAccountId || (accounts.length > 0 ? accounts[0].id : undefined);
 
   const handleAccountChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
+    setIsMobileOpen(false);
     if (id) {
-      // 現在のパスを維持しつつ、accountIdパラメーターを更新する
-      const url = new URL(window.location.href);
-      url.searchParams.set("accountId", id);
-      router.push(url.pathname + url.search);
+      setSelectedAccountId(id);
+
+      // パスに応じて適切な新アカウントのURLへ遷移
+      if (pathname.startsWith("/dashboard/global-settings")) {
+        // 一括設定ページ滞在中はコンテキストのみ更新し画面遷移しない
+      } else if (pathname.includes("/stock")) {
+        router.push(`/dashboard/accounts/${id}/stock`);
+      } else if (pathname.includes("/settings")) {
+        router.push(`/dashboard/settings/${id}`);
+      } else if (pathname.includes("/timeline")) {
+        router.push(`/dashboard/accounts/${id}/timeline`);
+      } else if (pathname.includes("/logs")) {
+        router.push(`/dashboard/accounts/${id}/logs`);
+      } else if (pathname.includes("/targets")) {
+        router.push(`/dashboard/targets/${id}`);
+      } else if (pathname.includes("/normal-posts")) {
+        router.push(`/dashboard/normal-posts/${id}`);
+      } else {
+        // デフォルト（/dashboard）はクエリパラメータ更新のみでページ全体リロードを回避
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set("accountId", id);
+          window.history.replaceState(null, "", url.pathname + url.search);
+        } catch (e) {
+          router.push(`/dashboard?accountId=${id}`);
+        }
+      }
     } else {
       router.push("/dashboard/add-account");
     }
@@ -38,8 +84,9 @@ export default function DashboardSidebar({ user, accounts }: SidebarProps) {
     { name: "ダッシュボード", href: "/dashboard", icon: "📊" },
     { name: "🎯 ターゲット設定", href: `/dashboard/targets/${selectedAccountId}`, icon: "", requiresAccount: true },
     { name: "📝 自動ポスト (CSV)", href: `/dashboard/accounts/${selectedAccountId}/stock`, icon: "", requiresAccount: true },
+    { name: "⏱️ タイムライン", href: `/dashboard/accounts/${selectedAccountId}/timeline`, icon: "", requiresAccount: true },
     { name: "⚙️ アカウント設定", href: `/dashboard/settings/${selectedAccountId}`, icon: "", requiresAccount: true },
-    { name: "稼働ログ", href: `/dashboard/accounts/${selectedAccountId}/logs`, icon: "📋", requiresAccount: true },
+    { name: "⚙️ 一括設定", href: "/dashboard/global-settings", icon: "" },
   ];
 
   const bottomItems = [
@@ -49,13 +96,21 @@ export default function DashboardSidebar({ user, accounts }: SidebarProps) {
 
   return (
     <aside className="sidebar">
-      {/* Logo */}
-      <div style={{ padding: '24px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+      {/* Logo & Mobile Hamburger */}
+      <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Link href="/" style={{ textDecoration: 'none', color: '#fff', fontSize: '1.5rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>X-Driver</span>
         </Link>
+        <button 
+          className="mobile-menu-btn"
+          onClick={() => setIsMobileOpen(!isMobileOpen)}
+          style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }}
+        >
+          {isMobileOpen ? '✕' : '☰'}
+        </button>
       </div>
 
+      <div className={`sidebar-content ${isMobileOpen ? 'open' : ''}`}>
       {/* Account Switcher */}
       <div style={{ padding: '20px' }}>
         <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)', marginBottom: '8px' }}>操作中のアカウント</div>
@@ -97,6 +152,7 @@ export default function DashboardSidebar({ user, accounts }: SidebarProps) {
               <Link 
                 key={idx} 
                 href={item.href}
+                onClick={() => setIsMobileOpen(false)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -123,6 +179,7 @@ export default function DashboardSidebar({ user, accounts }: SidebarProps) {
             <Link 
               key={idx} 
               href={item.href}
+              onClick={() => setIsMobileOpen(false)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -181,6 +238,7 @@ export default function DashboardSidebar({ user, accounts }: SidebarProps) {
             <line x1="21" y1="12" x2="9" y2="12"></line>
           </svg>
         </button>
+      </div>
       </div>
     </aside>
   );

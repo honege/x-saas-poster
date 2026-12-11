@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import DashboardSidebar from "@/components/layout/DashboardSidebar";
+import { AccountProvider } from "@/components/AccountContext";
 
 export default async function DashboardLayout({
   children,
@@ -11,8 +12,12 @@ export default async function DashboardLayout({
 }) {
   const session = await getServerSession(authOptions);
 
-  if (!session || !session.user || !(session.user as any).id) {
+  if (!session || !session.user) {
     redirect("/login");
+  }
+
+  if (!(session.user as any).id || (session as any).invalidUser) {
+    redirect("/login?error=SessionExpired");
   }
 
   const userId = (session.user as any).id;
@@ -24,32 +29,50 @@ export default async function DashboardLayout({
   });
 
   // Fetch accounts
-  const accounts = await prisma.xAccount.findMany({
+  const rawAccounts = await prisma.xAccount.findMany({
     where: { userId: userId },
-    select: { id: true, handle: true }
+    select: {
+      id: true,
+      handle: true,
+      isActive: true,
+      normalPostEnabled: true,
+      dailyPostCount: true,
+      lastPostDate: true,
+      dailyApiLimit: true,
+      apiKey: true,
+      accessToken: true,
+      autoReplyEnabled: true,
+    },
+    orderBy: { createdAt: "asc" }
   });
 
+  const todayJst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
+  const accounts = rawAccounts.map(a => ({
+    id: a.id,
+    handle: a.handle,
+    isActive: a.isActive,
+    normalPostEnabled: a.normalPostEnabled,
+    dailyPostCount: a.lastPostDate === todayJst ? a.dailyPostCount : 0,
+    dailyApiLimit: a.dailyApiLimit,
+    hasCredentials: Boolean(a.apiKey && a.accessToken),
+    autoReplyEnabled: a.autoReplyEnabled,
+  }));
+
   if (!user) {
-    redirect("/login");
+    redirect("/login?error=SessionExpired");
   }
 
-  // Next.js layout doesn't automatically know the searchParams (accountId) of the page inside children.
-  // The Sidebar uses `useSearchParams` or `usePathname` inside it to determine the selected account if needed.
-  // Wait, `DashboardSidebar` currently expects `selectedAccountId` as a prop.
-  // It's better for the Sidebar to extract it from the URL client-side, but it's passed as prop. 
-  // Let's modify the layout to pass accounts and let the sidebar figure it out, or we can use a client wrapper for the sidebar if it needs search parameters.
-  // Wait, the new `DashboardSidebar` relies on props. Let's create a wrapper or just use `useSearchParams` inside it.
-  // Wait, `layout.tsx` doesn't get searchParams. We can just pass `accounts` and `user`.
-
   return (
-    <div className="dashboard-layout">
-      <DashboardSidebar 
-        user={user} 
-        accounts={accounts} 
-      />
-      <div className="main-content">
-        {children}
+    <AccountProvider initialAccounts={accounts}>
+      <div className="dashboard-layout">
+        <DashboardSidebar 
+          user={user} 
+          accounts={accounts} 
+        />
+        <div className="main-content">
+          {children}
+        </div>
       </div>
-    </div>
+    </AccountProvider>
   );
 }

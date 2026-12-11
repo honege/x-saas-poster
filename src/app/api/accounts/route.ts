@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { verifyXCredentials } from '@/lib/twitter';
+import { sanitizeAccountForClient } from '@/lib/accountSanitizer';
+import { encryptSecret } from '@/lib/crypto';
 
 export async function GET(req: Request) {
   try {
@@ -14,7 +17,7 @@ export async function GET(req: Request) {
       where: { userId },
       orderBy: { createdAt: 'desc' }
     });
-    return NextResponse.json(accounts);
+    return NextResponse.json(accounts.map(sanitizeAccountForClient));
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: 'Failed to fetch accounts' }, { status: 500 });
@@ -65,22 +68,52 @@ export async function POST(req: Request) {
     }
 
     const data = await req.json();
+    const { apiKey, apiSecret, accessToken, accessSecret, handle } = data;
+
+    if (!apiKey || !apiSecret || !accessToken || !accessSecret) {
+      return NextResponse.json(
+        { error: '4つのAPI認証キー（API Key, API Secret, Access Token, Access Secret）をすべて入力してください。' },
+        { status: 400 }
+      );
+    }
+
+    // Verify credentials via read-only X API call (safely skipped if kill-switch is OFF)
+    const verifyResult = await verifyXCredentials({
+      apiKey,
+      apiSecret,
+      accessToken,
+      accessSecret,
+      expectedHandle: handle,
+    });
+
+    if (!verifyResult.success && verifyResult.errorCode !== 'DISPATCH_BLOCKED') {
+      return NextResponse.json(
+        { error: verifyResult.errorMessage || 'X API接続確認に失敗しました。' },
+        { status: 400 }
+      );
+    }
+
+    // Use verified username from X API or fallback to user input handle
+    const canonicalHandle = verifyResult.username 
+      ? `@${verifyResult.username.replace(/^@/, '')}` 
+      : (handle && handle.trim() !== '' ? `@${handle.replace(/^@/, '').trim()}` : '@x_user');
 
     const newAccount = await prisma.xAccount.create({
       data: {
         userId: userId,
-        handle: data.handle,
-        apiKey: data.apiKey,
-        apiSecret: data.apiSecret,
-        accessToken: data.accessToken,
-        accessSecret: data.accessSecret,
+        handle: canonicalHandle,
+        apiKey: encryptSecret(apiKey.trim()),
+        apiSecret: encryptSecret(apiSecret.trim()),
+        accessToken: encryptSecret(accessToken.trim()),
+        accessSecret: encryptSecret(accessSecret.trim()),
         isActive: true,
       }
     });
 
-    return NextResponse.json(newAccount);
+    return NextResponse.json(sanitizeAccountForClient(newAccount));
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: 'Failed to create account' }, { status: 500 });
   }
 }
+

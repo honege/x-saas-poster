@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 
@@ -8,27 +8,68 @@ export default function CommentStockSettings() {
   const params = useParams();
   const accountId = params.accountId as string;
 
-  // Temporary mock state for development
-  const [comments, setComments] = useState([
-    { id: "1", content: "これめっちゃ参考になります！", isActive: true },
-    { id: "2", content: "有益な情報ありがとうございます🙏", isActive: true },
-    { id: "3", content: "なるほど、そういう考え方もあるのか🤔", isActive: true },
-  ]);
+  const [comments, setComments] = useState<any[]>([]);
   const [newComment, setNewComment] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleAddComment = (e: React.FormEvent) => {
+  useEffect(() => {
+    fetch(`/api/accounts/${accountId}/comments`)
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          setComments(data);
+        }
+      })
+      .catch(err => console.error(err));
+  }, [accountId]);
+
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newComment.trim()) return;
+    if (!newComment.trim() || isLoading) return;
     
-    setComments([
-      ...comments, 
-      { id: Date.now().toString(), content: newComment, isActive: true }
-    ]);
-    setNewComment("");
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/accounts/${accountId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: newComment }),
+      });
+      
+      if (res.ok) {
+        const added = await res.json();
+        setComments([added, ...comments]);
+        setNewComment("");
+      } else {
+        alert("コメントの追加に失敗しました。");
+      }
+    } catch (error) {
+      console.error(error);
+      alert("エラーが発生しました。");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setComments(comments.filter(c => c.id !== id));
+  const handleDelete = async (id: string) => {
+    if (isLoading) return;
+    
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/accounts/${accountId}/comments/${id}`, {
+        method: "DELETE",
+      });
+      
+      if (res.ok) {
+        setComments(comments.filter(c => c.id !== id));
+      } else {
+        alert("コメントの削除に失敗しました。");
+      }
+    } catch (error) {
+      console.error(error);
+      alert("エラーが発生しました。");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -54,7 +95,9 @@ export default function CommentStockSettings() {
             rows={3}
             style={{ width: "100%", padding: "10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none", resize: "vertical", marginBottom: "12px" }}
           ></textarea>
-          <button type="submit" className="btn btn-primary" style={{ padding: "8px 16px" }}>追加する</button>
+          <button type="submit" className="btn btn-primary" disabled={isLoading} style={{ padding: "8px 16px" }}>
+            {isLoading ? "追加中..." : "追加する"}
+          </button>
         </form>
 
         {/* コメント一覧 */}

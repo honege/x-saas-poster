@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { normalizeTwitterHandle } from '@/lib/twitterHandle';
 
 export async function GET(req: Request) {
   try {
@@ -51,18 +52,42 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    // Verify ownership
+    // Verify ownership and fetch user subscription tier
     const account = await prisma.xAccount.findUnique({
-      where: { id: data.xAccountId }
+      where: { id: data.xAccountId },
+      include: { user: true }
     });
     if (!account || account.userId !== userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 404 });
     }
 
+    // Enforce limits based on subscriptionTier
+    const tier = account.user.subscriptionTier || 'TRIAL';
+    let limit = 1;
+    if (tier === 'LITE') limit = 3;
+    else if (tier === 'STANDARD') limit = 10;
+    else if (tier === 'PREMIUM') limit = 20;
+    else if (tier === 'MASTER') limit = 30;
+
+    const existingCount = await prisma.targetAccount.count({
+      where: { xAccountId: data.xAccountId }
+    });
+
+    if (existingCount >= limit) {
+      return NextResponse.json({ 
+        error: `登録数が現在のプラン上限（最大${limit}件）に達しています。` 
+      }, { status: 400 });
+    }
+
+    const cleanHandle = normalizeTwitterHandle(data.handle);
+    if (!cleanHandle) {
+      return NextResponse.json({ error: '無効なXアカウントハンドル形式です（1〜15文字の半角英数字およびアンダースコア）。' }, { status: 400 });
+    }
+
     const target = await prisma.targetAccount.create({
       data: {
         xAccountId: data.xAccountId,
-        handle: data.handle.startsWith('@') ? data.handle : `@${data.handle}`,
+        handle: `@${cleanHandle}`,
         minLikesFilter: parseInt(data.minLikesFilter) || 0,
       }
     });

@@ -1,11 +1,19 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { redirect } from 'next/navigation';
 
-export default async function LogsPage({ params }: { params: { accountId: string } }) {
-  const accountId = params.accountId;
+export default async function LogsPage({ params }: { params: Promise<{ accountId: string }> }) {
+  const session = await getServerSession(authOptions);
+  if (!session || !session.user || !(session.user as any).id) {
+    redirect('/login');
+  }
+  const userId = (session.user as any).id;
+  const { accountId } = await params;
   
-  const account = await prisma.xAccount.findUnique({
-    where: { id: accountId },
+  const account = await prisma.xAccount.findFirst({
+    where: { id: accountId, userId },
     include: {
       postLogs: {
         orderBy: { createdAt: 'desc' },
@@ -15,7 +23,7 @@ export default async function LogsPage({ params }: { params: { accountId: string
   });
 
   if (!account) {
-    return <div>Account not found</div>;
+    redirect('/dashboard');
   }
 
   return (

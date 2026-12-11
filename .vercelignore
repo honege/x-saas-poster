@@ -1,0 +1,47 @@
+# Vercel Deployment Ignore Configuration
+# Prevent sensitive files, test suites, local scripts, and databases from uploading
+
+# Environment and secrets
+.env*
+!.env.example
+
+# Test suite and test configurations
+tests/
+__tests__/
+*.test.ts
+*.test.js
+*.spec.ts
+*.spec.js
+
+# Local helper scripts and dev tooling
+scripts/
+deploy.js
+setup_env.ps1
+fix_types.mjs
+
+# Local databases and SQLite
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+dev.db
+doesnotexist.db
+supabase-backups/
+
+# Python engine and virtual environments
+engine/venv/
+engine/.venv/
+engine/__pycache__/
+*.pyc
+
+# Agent and repository documentation
+AGENTS.md
+CLAUDE.md
+temp.html
+*.log
+
+# Git & editor
+.git
+.gitignore
+.vscode
+.idea

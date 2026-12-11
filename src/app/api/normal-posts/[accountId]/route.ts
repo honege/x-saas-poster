@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { importNormalPostStocks } from '@/lib/stockImportService';
 
 // Get all normal post stocks for an account
 export async function GET(
@@ -9,9 +10,22 @@ export async function GET(
   { params }: { params: Promise<{ accountId: string }> }
 ) {
   try {
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user || !(session.user as any).id) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const userId = (session.user as any).id;
     const { accountId } = await params;
+
+    const account = await prisma.xAccount.findFirst({
+      where: { id: accountId, userId },
+    });
+    if (!account) {
+      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+
     const posts = await prisma.normalPostStock.findMany({
-      where: { xAccountId: accountId },
+      where: { xAccountId: account.id },
       orderBy: { createdAt: 'desc' }
     });
     
@@ -22,34 +36,63 @@ export async function GET(
   }
 }
 
-// Add a new normal post stock (single or bulk CSV)
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ accountId: string }> }
 ) {
   try {
-    const data = await req.json();
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user || !(session.user as any).id) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const userId = (session.user as any).id;
     const { accountId } = await params;
+
+    const account = await prisma.xAccount.findFirst({
+      where: { id: accountId, userId },
+    });
+    if (!account) {
+      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+
+    const data = await req.json();
     
     if (Array.isArray(data.posts)) {
-      // Bulk insert from CSV
-      const createData = data.posts.map((content: string) => ({
-        xAccountId: accountId,
-        content: content,
-      }));
-      await prisma.normalPostStock.createMany({
-        data: createData
+      const importResult = await importNormalPostStocks(
+        {
+          xAccountId: account.id,
+          stocks: data.posts.map((post: { content: string; replyContent?: string }) => ({
+            content: post.content,
+            replyContent: post.replyContent || null,
+          })),
+        },
+        prisma
+      );
+      return NextResponse.json({
+        success: true,
+        count: importResult.insertedCount,
+        skippedDuplicateCount: importResult.skippedDuplicateCount,
       });
-      return NextResponse.json({ success: true, count: createData.length });
     } else {
-      // Single insert
-      const newPost = await prisma.normalPostStock.create({
-        data: {
-          xAccountId: accountId,
-          content: data.content,
-        }
-      });
-      return NextResponse.json(newPost);
+      const importResult = await importNormalPostStocks(
+        {
+          xAccountId: account.id,
+          stocks: [
+            {
+              content: data.content,
+              replyContent: data.replyContent || null,
+            },
+          ],
+        },
+        prisma
+      );
+      if (importResult.insertedStocks.length === 0) {
+        return NextResponse.json(
+          { error: '同一内容のストックが既に登録されているか、本文が空です。' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(importResult.insertedStocks[0]);
     }
   } catch (error) {
     console.error(error);
@@ -63,6 +106,20 @@ export async function DELETE(
   { params }: { params: Promise<{ accountId: string }> }
 ) {
   try {
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user || !(session.user as any).id) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const userId = (session.user as any).id;
+    const { accountId } = await params;
+
+    const account = await prisma.xAccount.findFirst({
+      where: { id: accountId, userId },
+    });
+    if (!account) {
+      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+
     const { searchParams } = new URL(req.url);
     const postId = searchParams.get('postId');
     
@@ -70,8 +127,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Missing postId' }, { status: 400 });
     }
 
-    await prisma.normalPostStock.delete({
-      where: { id: postId }
+    await prisma.normalPostStock.deleteMany({
+      where: { id: postId, xAccountId: account.id }
     });
 
     return NextResponse.json({ success: true });

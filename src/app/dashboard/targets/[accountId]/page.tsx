@@ -4,15 +4,16 @@ import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import TargetClientPage from './TargetClientPage';
+import { sanitizeAccountForClient } from '@/lib/accountSanitizer';
 
-export default async function TargetsPage({ params }: { params: { accountId: string } }) {
+export default async function TargetsPage({ params }: { params: Promise<{ accountId: string }> }) {
   const session = await getServerSession(authOptions);
   if (!session || !session.user || !(session.user as any).id) {
     redirect('/login');
   }
 
   const userId = (session.user as any).id;
-  const accountId = params.accountId;
+  const { accountId } = await params;
 
   const account = await prisma.xAccount.findFirst({
     where: {
@@ -30,6 +31,8 @@ export default async function TargetsPage({ params }: { params: { accountId: str
     redirect('/dashboard');
   }
 
+  const sanitizedAccount = sanitizeAccountForClient(account);
+
   return (
     <main className="container" style={{ padding: '20px 10px', maxWidth: '1000px', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '32px' }}>
@@ -41,7 +44,7 @@ export default async function TargetsPage({ params }: { params: { accountId: str
         </h1>
       </div>
 
-      <TargetClientPage account={account} initialTargets={account.targetAccounts} />
+      <TargetClientPage account={sanitizedAccount} initialTargets={account.targetAccounts} />
     </main>
   );
 }

@@ -16,6 +16,14 @@ export async function POST(req: Request) {
     const userId = (session.user as any).id;
     const userEmail = session.user.email || '';
 
+    // テスト期間中の一般ユーザー課金ロック
+    if (userEmail !== 'cjp490114@gmail.com') {
+      return NextResponse.json(
+        { error: '現在テスト期間中のため、一般ユーザーのプラン変更（課金手続き）は制限されています。' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const { planId } = body;
 
