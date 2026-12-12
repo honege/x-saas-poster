@@ -3,11 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import {
+  deleteStorageObjectIfUnreferenced,
   detectMediaFromMagicBytes,
   MEDIA_LIMITS,
   normalizeMediaMimeType,
   uploadValidatedBufferToStorage,
+  validateOwnedMediaUrls,
 } from "@/lib/mediaStorage";
+import { clearMediaUsageCacheForUser } from "@/lib/mediaUsageService";
 
 export const dynamic = "force-dynamic";
 
@@ -121,6 +124,7 @@ export async function POST(req: Request) {
       );
     }
 
+    clearMediaUsageCacheForUser(userId);
     return NextResponse.json({
       success: true,
       url: uploadRes.publicUrl,
@@ -136,5 +140,81 @@ export async function POST(req: Request) {
       { error: "ファイルアップロード処理に失敗しました。" },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * Authenticated cleanup for newly uploaded, unsaved attachments (e.g. when user clicks cancel/remove).
+ * Strictly enforces:
+ * - Logged-in session & xAccount ownership
+ * - Canonical X-Driver path x-driver/{userId}/{xAccountId}/... (never touches Auto-Threads media/)
+ * - Zero reference in NormalPostStock, XAccount.replyMediaUrl, or active PostJob
+ */
+export async function DELETE(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user || !(session.user as any).id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = String((session.user as any).id);
+
+    const body = await req.json().catch(() => null);
+    const xAccountId = typeof body?.xAccountId === "string" ? body.xAccountId.trim() : "";
+    const url = typeof body?.url === "string" ? body.url.trim() : "";
+
+    if (!xAccountId || !url) {
+      return NextResponse.json({ error: "xAccountId と url が必要です。" }, { status: 400 });
+    }
+
+    const account = await prisma.xAccount.findFirst({
+      where: { id: xAccountId, userId },
+      select: { id: true },
+    });
+    if (!account) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const ownership = validateOwnedMediaUrls([url], userId, account.id);
+    if (!ownership.valid) {
+      return NextResponse.json(
+        { error: ownership.errorMessage || "所有権エラー", errorCode: ownership.errorCode },
+        { status: 403 }
+      );
+    }
+
+    // Protect any file referenced by an active PENDING / PROCESSING PostJob
+    const activeJobs = await prisma.postJob.findMany({
+      where: {
+        xAccountId: account.id,
+        status: { in: ["PENDING", "PROCESSING"] },
+      },
+      select: { payload: true },
+    });
+    const usedInJob = activeJobs.some((j) => {
+      const p = (j.payload as any) || {};
+      const mUrls: string[] = Array.isArray(p.mediaUrls) ? p.mediaUrls : [];
+      const rmUrls: string[] = Array.isArray(p.replyMediaUrls) ? p.replyMediaUrls : [];
+      return mUrls.includes(url) || rmUrls.includes(url);
+    });
+    if (usedInJob) {
+      return NextResponse.json({ success: true, deleted: false, reason: "REFERENCED_BY_ACTIVE_JOB" });
+    }
+
+    const delRes = await deleteStorageObjectIfUnreferenced({
+      url,
+      prisma,
+    });
+    if (delRes.deleted) {
+      clearMediaUsageCacheForUser(userId);
+    }
+
+    return NextResponse.json({
+      success: true,
+      deleted: delRes.deleted,
+      reason: delRes.reason,
+    });
+  } catch (err: any) {
+    console.error("[UPLOAD_DELETE_ERROR]", err?.message || err);
+    return NextResponse.json({ error: "ファイル整理に失敗しました。" }, { status: 500 });
   }
 }

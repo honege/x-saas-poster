@@ -28,7 +28,7 @@ export default async function TimelinePage({ params }: { params: Promise<{ id: s
   const sanitizedAccount = sanitizeAccountForClient(account);
 
   return (
-    <main className="container" style={{ padding: '20px 12px', maxWidth: '840px', margin: '0 auto' }}>
+    <main className="container" style={{ padding: '12px 10px', maxWidth: '880px', margin: '0 auto', boxSizing: 'border-box', overflowX: 'hidden' }}>
       <TimelineClientPage account={sanitizedAccount} />
     </main>
   );

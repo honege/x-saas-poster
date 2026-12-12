@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useAccount } from "@/components/AccountContext";
 import { CsvImportModal } from "@/components/stock/CsvImportModal";
 import { MediaAttachmentEditor } from "@/components/stock/MediaAttachmentEditor";
+import { PostImportModal } from "@/components/stock/PostImportModal";
 import {
+  cleanupUnreferencedUploadedMedia,
   parseStockMediaItems,
   UploadedStockMediaItem,
 } from "@/lib/clientMediaUpload";
@@ -81,6 +83,15 @@ export default function StockClientPage({
   const [toggleFeedback, setToggleFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [mediaUsageSummary, setMediaUsageSummary] = useState<{
+    available: boolean;
+    totalBytes: number;
+    imageCount: number;
+    videoCount: number;
+    totalFileCount: number;
+    cleanupCandidates?: { candidateCount: number; estimatedReclaimableBytes: number; thresholdDays: number };
+  } | null>(null);
 
   // New Stock Registration State (Text + Image/Video)
   const [newContent, setNewContent] = useState("");
@@ -219,6 +230,12 @@ export default function StockClientPage({
       setPage(1);
       fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
       fetchQueueSummary(activeAccountId);
+      fetch("/api/media/usage")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((u) => {
+          if (u) setMediaUsageSummary(u);
+        })
+        .catch(() => {});
       // Fetch latest account settings
       fetch(`/api/accounts/${activeAccountId}`)
         .then((res) => (res.ok ? res.json() : null))
@@ -464,6 +481,18 @@ export default function StockClientPage({
     setEditReplyContent(stock.replyContent || "");
     setEditMediaItems(parseStockMediaItems(stock.mediaUrls));
     setEditReplyMediaUrls(stock.replyMediaUrls || "");
+  };
+
+  // Cancel Edit Modal: clean up ONLY newly uploaded unsaved files, NEVER delete original stock attachments
+  const closeEditModalWithoutSaving = () => {
+    if (activeAccountId) {
+      for (const item of editMediaItems) {
+        if (item.isNewlyUploaded && item.url) {
+          cleanupUnreferencedUploadedMedia(activeAccountId, item.url);
+        }
+      }
+    }
+    setEditingStock(null);
   };
 
   // Save Edit
@@ -1009,13 +1038,59 @@ export default function StockClientPage({
             gap: "8px",
           }}
         >
-          <h2 style={{ fontSize: "1.15rem", fontWeight: "bold", color: "#fff" }}>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: "bold", color: "#fff", margin: 0 }}>
             ✍️ 新規投稿ストック登録（テキスト・画像・動画）
           </h2>
-          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-            X公式API対応・アカウント別隔離保存
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setIsImportModalOpen(true)}
+              style={{
+                padding: "6px 12px",
+                borderRadius: "7px",
+                background: "rgba(16, 185, 129, 0.16)",
+                border: "1px solid rgba(16, 185, 129, 0.4)",
+                color: "#6ee7b7",
+                fontSize: "0.82rem",
+                fontWeight: "bold",
+                cursor: "pointer",
+              }}
+            >
+              📥 投稿を取り込む
+            </button>
+            <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+              X公式API対応・画像自動最適化
+            </span>
+          </div>
         </div>
+
+        {mediaUsageSummary?.available && (
+          <div
+            style={{
+              padding: "7px 10px",
+              borderRadius: "7px",
+              background: "rgba(255, 255, 255, 0.025)",
+              border: "1px solid rgba(255, 255, 255, 0.07)",
+              fontSize: "0.74rem",
+              color: "#a1a1aa",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              alignItems: "center",
+            }}
+          >
+            <span style={{ color: "#93c5fd", fontWeight: "bold" }}>💾 メディア保存容量:</span>
+            <span>
+              {mediaUsageSummary.totalBytes >= 1024 * 1024
+                ? `${(mediaUsageSummary.totalBytes / 1024 / 1024).toFixed(1)} MB`
+                : `${Math.round(mediaUsageSummary.totalBytes / 1024)} KB`}
+            </span>
+            <span>画像 {mediaUsageSummary.imageCount} / 動画 {mediaUsageSummary.videoCount} / 計 {mediaUsageSummary.totalFileCount}件</span>
+            {mediaUsageSummary.cleanupCandidates && (
+              <span>・30日経過整理候補: {mediaUsageSummary.cleanupCandidates.candidateCount}件（自動削除OFF）</span>
+            )}
+          </div>
+        )}
 
         <div>
           <div
@@ -1693,7 +1768,7 @@ export default function StockClientPage({
             zIndex: 9999,
             padding: "16px",
           }}
-          onClick={() => setEditingStock(null)}
+          onClick={closeEditModalWithoutSaving}
         >
           <div
             style={{
@@ -1772,7 +1847,7 @@ export default function StockClientPage({
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px" }}>
               <button
-                onClick={() => setEditingStock(null)}
+                onClick={closeEditModalWithoutSaving}
                 disabled={isSavingEdit || isUploadingEditMedia}
                 style={{
                   padding: "10px 18px",
@@ -1819,6 +1894,34 @@ export default function StockClientPage({
             alert(`${count}件の新規ストックを取り込みました！🎉`);
             stockPageCacheRef.current = {};
             if (activeAccountId) fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
+          }}
+        />
+      )}
+
+      {/* X Post Import Modal (Phase 8-43) */}
+      {activeAccountId && (
+        <PostImportModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          currentAccountId={activeAccountId}
+          accounts={
+            accounts.length > 0
+              ? accounts.map((a) => ({ id: a.id, handle: a.handle }))
+              : [{ id: activeAccountId, handle: currentAccount?.handle || "account" }]
+          }
+          onApplyToForm={({ targetAccountId, content, mediaItems, sourceUrl }) => {
+            if (targetAccountId && targetAccountId !== activeAccountId) {
+              setSelectedAccountId(targetAccountId);
+              router.push(`/dashboard/accounts/${targetAccountId}/stock`);
+            }
+            setNewContent(content);
+            setNewMediaItems(mediaItems);
+            setNewStockFeedback({
+              text: sourceUrl
+                ? "✓ 取り込み内容をフォームへ反映しました（確認後に「ストックに登録する」を押してください）"
+                : "✓ 貼り付け内容をフォームへ反映しました（確認後に「ストックに登録する」を押してください）",
+              type: "success",
+            });
           }}
         />
       )}

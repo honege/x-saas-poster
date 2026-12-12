@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import {
+  cleanupUnreferencedUploadedMedia,
   CLIENT_MEDIA_LIMITS,
   UploadedStockMediaItem,
   uploadStockMediaFile,
@@ -84,6 +85,10 @@ export function MediaAttachmentEditor({
           expectedKind,
           existingItems: workingItems,
           onProgress: (pct) => setUploadProgress(pct),
+          onStageChange: (stageLabel) =>
+            setUploadingLabel(
+              files.length > 1 ? `(${i + 1}/${files.length}) ${stageLabel}` : stageLabel
+            ),
         });
 
         workingItems = [...workingItems, uploaded];
@@ -103,7 +108,12 @@ export function MediaAttachmentEditor({
   const handleRemove = (index: number) => {
     if (isUploading || disabled) return;
     setErrorMsg(null);
+    const removed = items[index];
     onChange(items.filter((_, i) => i !== index));
+    // Clean up ONLY newly uploaded unsaved files (never delete existing saved stock attachments before save!)
+    if (removed?.isNewlyUploaded && removed.url && accountId) {
+      cleanupUnreferencedUploadedMedia(accountId, removed.url);
+    }
   };
 
   return (
@@ -176,7 +186,7 @@ export function MediaAttachmentEditor({
         </button>
 
         <span style={{ fontSize: "0.74rem", color: "#a1a1aa" }}>
-          画像: JPEG/PNG/WebP 最大4枚(各5MB以下) ・ 動画: MP4 最大1本(100MB/140秒以下) ・ 混在/GIF不可
+          画像: JPEG/PNG/WebP 最大4枚(自動最適化・5MB以下) ・ 動画: MP4 最大1本(100MB/140秒以下) ・ 混在/GIF不可
         </span>
       </div>
 
@@ -367,9 +377,16 @@ export function MediaAttachmentEditor({
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                     }}
+                    title={item.compressionSummary || item.name}
                   >
-                    画像 {idx + 1}
-                    {item.sizeBytes ? ` (${formatBytes(item.sizeBytes)})` : ""}
+                    {item.compressionSummary ? (
+                      <span style={{ color: "#6ee7b7" }}>⚡ {item.compressionSummary}</span>
+                    ) : (
+                      <>
+                        画像 {idx + 1}
+                        {item.sizeBytes ? ` (${formatBytes(item.sizeBytes)})` : ""}
+                      </>
+                    )}
                   </div>
                 </>
               )}

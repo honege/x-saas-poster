@@ -51,8 +51,8 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
       setSelectedAccountId(id);
 
       // パスに応じて適切な新アカウントのURLへ遷移
-      if (pathname.startsWith("/dashboard/global-settings")) {
-        // 一括設定ページ滞在中はコンテキストのみ更新し画面遷移しない
+      if (pathname.startsWith("/dashboard/global-settings") || pathname === "/dashboard/accounts") {
+        // 一括設定・全アカウント一覧ページ滞在中はコンテキストのみ更新し画面遷移しない
       } else if (pathname.includes("/stock")) {
         router.push(`/dashboard/accounts/${id}/stock`);
       } else if (pathname.includes("/settings")) {
@@ -82,6 +82,7 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
 
   const navItems = [
     { name: "ダッシュボード", href: "/dashboard", icon: "📊" },
+    { name: "アカウント一覧", href: "/dashboard/accounts", icon: "👥" },
     { name: "🎯 ターゲット設定", href: `/dashboard/targets/${selectedAccountId}`, icon: "", requiresAccount: true },
     { name: "📝 自動ポスト (CSV)", href: `/dashboard/accounts/${selectedAccountId}/stock`, icon: "", requiresAccount: true },
     { name: "⏱️ タイムライン", href: `/dashboard/accounts/${selectedAccountId}/timeline`, icon: "", requiresAccount: true },
@@ -146,7 +147,8 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
             // Check active state
             let isActive = false;
             if (item.href === '/dashboard' && pathname === '/dashboard') isActive = true;
-            else if (item.href !== '/dashboard' && pathname?.includes(item.href.split('?')[0])) isActive = true;
+            else if (item.href === '/dashboard/accounts' && pathname === '/dashboard/accounts') isActive = true;
+            else if (item.href !== '/dashboard' && item.href !== '/dashboard/accounts' && pathname?.includes(item.href.split('?')[0])) isActive = true;
 
             return (
               <Link 

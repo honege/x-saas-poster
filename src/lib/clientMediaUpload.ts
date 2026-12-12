@@ -1,8 +1,14 @@
 "use client";
 
+import {
+  compressImageForUpload,
+  IMAGE_COMPRESSION_CONFIG,
+} from "./clientImageCompression";
+
 export const CLIENT_MEDIA_LIMITS = {
   IMAGE_MAX_COUNT: 4,
-  IMAGE_MAX_BYTES: 5 * 1024 * 1024, // 5MB
+  IMAGE_MAX_BYTES: 5 * 1024 * 1024, // 5MB (final upload cap after auto-compression)
+  IMAGE_MAX_INPUT_BYTES: IMAGE_COMPRESSION_CONFIG.MAX_INPUT_BYTES, // 30MB pre-compression input cap
   VIDEO_MAX_COUNT: 1,
   VIDEO_MAX_BYTES: 100 * 1024 * 1024, // 100MB
   VIDEO_MAX_DURATION_SECONDS: 140, // 140s
@@ -14,15 +20,21 @@ export interface UploadedStockMediaItem {
   name: string;
   sizeBytes?: number;
   durationSeconds?: number;
+  compressionSummary?: string;
+  isNewlyUploaded?: boolean;
 }
 
-export function inferClientMimeType(file: File): string | null {
+export function inferClientMimeType(
+  file: File | Blob,
+  filenameOverride?: string
+): "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | null {
   const raw = (file.type || "").split(";")[0].trim().toLowerCase();
   if (raw === "image/jpg") return "image/jpeg";
   if (raw === "image/jpeg" || raw === "image/png" || raw === "image/webp" || raw === "video/mp4") {
     return raw;
   }
-  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
+  const name = filenameOverride || (file instanceof File ? file.name : "");
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
   if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
   if (ext === "png") return "image/png";
   if (ext === "webp") return "image/webp";
@@ -47,11 +59,12 @@ export function parseStockMediaItems(mediaUrls: string | null | undefined): Uplo
         url,
         kind: isVideoUrl(url) ? "VIDEO" : "IMAGE",
         name: filePart,
+        isNewlyUploaded: false,
       };
     });
 }
 
-export function readVideoDurationSeconds(file: File): Promise<number> {
+export function readVideoDurationSeconds(file: File | Blob): Promise<number> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const video = document.createElement("video");
@@ -84,7 +97,7 @@ export function readVideoDurationSeconds(file: File): Promise<number> {
 
 function putFileWithProgress(
   uploadUrl: string,
-  file: File,
+  file: File | Blob,
   headers: Record<string, string>,
   onProgress?: (percent: number) => void
 ): Promise<void> {
@@ -124,9 +137,28 @@ function putFileWithProgress(
 }
 
 /**
- * Validates and uploads a single image or video file directly to permanent storage,
- * then runs server-side binary verification (/api/upload/verify).
- * Preserves any typed post content on error (never resets form state).
+ * Cleans up a newly uploaded, unsaved attachment from R2 if unreferenced by any stock/job.
+ */
+export async function cleanupUnreferencedUploadedMedia(
+  accountId: string,
+  url: string
+): Promise<void> {
+  try {
+    await fetch("/api/upload", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ xAccountId: accountId, url }),
+    });
+  } catch {
+    // Non-blocking best-effort cleanup
+  }
+}
+
+/**
+ * Validates, auto-compresses images (BEFORE 5MB check), uploads directly to R2 via presigned PUT,
+ * and runs server-side binary verification (/api/upload/verify).
+ * Videos pass through intact (no image compression applied).
+ * Preserves any typed post content on error.
  */
 export async function uploadStockMediaFile(params: {
   accountId: string;
@@ -134,17 +166,18 @@ export async function uploadStockMediaFile(params: {
   expectedKind: "IMAGE" | "VIDEO";
   existingItems: UploadedStockMediaItem[];
   onProgress?: (percent: number) => void;
+  onStageChange?: (stageLabel: string) => void;
 }): Promise<UploadedStockMediaItem> {
-  const { accountId, file, expectedKind, existingItems, onProgress } = params;
+  const { accountId, file, expectedKind, existingItems, onProgress, onStageChange } = params;
 
-  const mimeType = inferClientMimeType(file);
-  if (!mimeType) {
+  const initialMime = inferClientMimeType(file);
+  if (!initialMime) {
     throw new Error(
       "対応していないファイル形式です。画像はJPEG/PNG/WebP、動画はMP4のみ添付できます（GIFは未対応）。"
     );
   }
 
-  const actualKind: "IMAGE" | "VIDEO" = mimeType === "video/mp4" ? "VIDEO" : "IMAGE";
+  const actualKind: "IMAGE" | "VIDEO" = initialMime === "video/mp4" ? "VIDEO" : "IMAGE";
   if (actualKind !== expectedKind) {
     throw new Error(
       expectedKind === "IMAGE"
@@ -163,9 +196,9 @@ export async function uploadStockMediaFile(params: {
     if (existingItems.length >= CLIENT_MEDIA_LIMITS.IMAGE_MAX_COUNT) {
       throw new Error(`画像は最大${CLIENT_MEDIA_LIMITS.IMAGE_MAX_COUNT}枚まで添付できます。`);
     }
-    if (file.size > CLIENT_MEDIA_LIMITS.IMAGE_MAX_BYTES) {
+    if (file.size > CLIENT_MEDIA_LIMITS.IMAGE_MAX_INPUT_BYTES) {
       throw new Error(
-        `画像サイズは1枚5MB以下にしてください（選択ファイル: ${(file.size / 1024 / 1024).toFixed(2)}MB）。`
+        `元画像サイズが上限（30MB）を超えています（選択: ${(file.size / 1024 / 1024).toFixed(1)}MB）。`
       );
     }
   } else {
@@ -182,8 +215,35 @@ export async function uploadStockMediaFile(params: {
     }
   }
 
+  // Phase 8-42: Browser-side image auto-compression BEFORE 5MB upload cap check
+  let uploadBlob: File | Blob = file;
+  let finalMime: "image/jpeg" | "image/png" | "image/webp" | "video/mp4" = initialMime;
+  let finalFilename = file.name;
+  let compressionSummary: string | undefined;
+
+  if (actualKind === "IMAGE") {
+    onStageChange?.("画像を最適化しています...");
+    onProgress?.(3);
+    const compRes = await compressImageForUpload(file, {
+      filename: file.name,
+      mimeType: initialMime,
+    });
+    uploadBlob = compRes.file;
+    finalMime = compRes.contentType;
+    finalFilename = compRes.filename;
+    compressionSummary = compRes.summaryText;
+
+    // Final 5MB cap check AFTER compression
+    if (uploadBlob.size > CLIENT_MEDIA_LIMITS.IMAGE_MAX_BYTES) {
+      throw new Error(
+        `最適化後の画像サイズが5MB以下になりませんでした（${(uploadBlob.size / 1024 / 1024).toFixed(2)}MB）。`
+      );
+    }
+  }
+
   let durationSeconds: number | undefined;
   if (actualKind === "VIDEO") {
+    onStageChange?.("動画を確認しています...");
     durationSeconds = await readVideoDurationSeconds(file);
     if (durationSeconds > CLIENT_MEDIA_LIMITS.VIDEO_MAX_DURATION_SECONDS) {
       throw new Error(
@@ -192,15 +252,16 @@ export async function uploadStockMediaFile(params: {
     }
   }
 
-  // 1. Request direct upload presigned URL
-  if (onProgress) onProgress(5);
+  // 1. Request direct upload presigned URL (with post-compression MIME & size)
+  onStageChange?.(`${actualKind === "IMAGE" ? "画像" : "動画"}アップロード中: ${finalFilename}`);
+  onProgress?.(8);
   const presignRes = await fetch("/api/upload/presigned", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       xAccountId: accountId,
-      contentType: mimeType,
-      fileSize: file.size,
+      contentType: finalMime,
+      fileSize: uploadBlob.size,
       durationSeconds: durationSeconds ?? null,
       existingMediaUrls: existingItems.map((m) => m.url),
     }),
@@ -211,25 +272,26 @@ export async function uploadStockMediaFile(params: {
     throw new Error(presignData.error || `アップロード準備に失敗しました (HTTP ${presignRes.status})`);
   }
 
-  // 2. Direct browser PUT to permanent storage (bypasses Vercel 4.5MB body cap)
+  // 2. Direct browser PUT to permanent R2 storage (only compressed file uploaded!)
   await putFileWithProgress(
     presignData.uploadUrl,
-    file,
-    presignData.headers || { "Content-Type": mimeType },
+    uploadBlob,
+    presignData.headers || { "Content-Type": finalMime },
     (pct) => {
-      if (onProgress) onProgress(Math.max(10, Math.min(90, pct)));
+      onProgress?.(Math.max(12, Math.min(90, pct)));
     }
   );
 
   // 3. Server-side magic-byte & size verification
-  if (onProgress) onProgress(95);
+  onStageChange?.("ファイル形式を検証しています...");
+  onProgress?.(95);
   const verifyRes = await fetch("/api/upload/verify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       xAccountId: accountId,
       publicUrl: presignData.publicUrl,
-      contentType: mimeType,
+      contentType: finalMime,
     }),
   });
 
@@ -238,12 +300,14 @@ export async function uploadStockMediaFile(params: {
     throw new Error(verifyData.error || "アップロードファイルの形式検証に失敗しました。");
   }
 
-  if (onProgress) onProgress(100);
+  onProgress?.(100);
   return {
     url: verifyData.url,
     kind: actualKind,
-    name: file.name,
-    sizeBytes: file.size,
+    name: finalFilename,
+    sizeBytes: uploadBlob.size,
     durationSeconds,
+    compressionSummary,
+    isNewlyUploaded: true,
   };
 }
