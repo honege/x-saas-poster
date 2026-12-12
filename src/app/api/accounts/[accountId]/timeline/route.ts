@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { extractStoredPostMetrics } from '@/lib/timelineMetrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -154,6 +155,8 @@ export async function GET(
           mediaUrls = rawMediaUrls.split(',').map((u) => u.trim()).filter(Boolean);
         }
 
+        const metrics = extractStoredPostMetrics(job?.payload);
+
         return {
           id: log.id,
           postId,
@@ -165,6 +168,7 @@ export async function GET(
           targetHandle: log.targetHandle,
           originalPostId: log.originalPostId,
           status: 'SUCCESS',
+          metrics,
         };
       })
     );

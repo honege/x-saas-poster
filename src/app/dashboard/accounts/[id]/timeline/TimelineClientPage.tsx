@@ -27,6 +27,13 @@ interface TimelineItem {
   targetHandle?: string | null;
   originalPostId?: string | null;
   status: string;
+  metrics?: {
+    impressions: number | null;
+    likes: number | null;
+    retweets: number | null;
+    replies: number | null;
+    hasAnyMetric?: boolean;
+  };
 }
 
 interface NextJobInfo {
@@ -553,6 +560,46 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
                   }}
                 >
                   {item.content}
+                </div>
+
+                {/* Compact Stored Metrics Strip (DB-only, ZERO X API reads; shows 未取得 if absent) */}
+                <div
+                  data-testid="timeline-post-metrics"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '10px',
+                    paddingLeft: '33px',
+                    fontSize: '11px',
+                    color: '#94a3b8',
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <span>
+                    インプレッション:{' '}
+                    <strong style={{ color: item.metrics?.impressions != null ? '#e2e8f0' : '#64748b' }}>
+                      {item.metrics?.impressions != null ? item.metrics.impressions.toLocaleString('ja-JP') : '未取得'}
+                    </strong>
+                  </span>
+                  <span>
+                    いいね:{' '}
+                    <strong style={{ color: item.metrics?.likes != null ? '#e2e8f0' : '#64748b' }}>
+                      {item.metrics?.likes != null ? item.metrics.likes.toLocaleString('ja-JP') : '未取得'}
+                    </strong>
+                  </span>
+                  <span>
+                    リポスト:{' '}
+                    <strong style={{ color: item.metrics?.retweets != null ? '#e2e8f0' : '#64748b' }}>
+                      {item.metrics?.retweets != null ? item.metrics.retweets.toLocaleString('ja-JP') : '未取得'}
+                    </strong>
+                  </span>
+                  <span>
+                    返信:{' '}
+                    <strong style={{ color: item.metrics?.replies != null ? '#e2e8f0' : '#64748b' }}>
+                      {item.metrics?.replies != null ? item.metrics.replies.toLocaleString('ja-JP') : '未取得'}
+                    </strong>
+                  </span>
                 </div>
 
                 {/* Row 3 (Only when attached media exists in saved logs — zero X API call) */}

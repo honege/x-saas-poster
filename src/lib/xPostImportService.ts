@@ -4,11 +4,14 @@ import {
   XOAuth1Credentials,
 } from "./xMediaUploadV2";
 import {
+  AllowedMediaMimeType,
   detectMediaFromMagicBytes,
   MEDIA_LIMITS,
   uploadValidatedBufferToStorage,
 } from "./mediaStorage";
 import { X_API_PRICING } from "./xApiPricing";
+import { fetchXPost } from "./xEngine";
+import { fetchThreadsPost } from "./threadsEngine";
 
 export const ALLOWED_X_POST_HOSTS = new Set([
   "x.com",
@@ -23,6 +26,23 @@ export const ALLOWED_X_MEDIA_HOSTS = new Set([
   "pbs.twimg.com",
   "video.twimg.com",
 ]);
+
+const ALLOWED_THREADS_MEDIA_HOST_SUFFIXES = [
+  ".cdninstagram.com",
+  ".fbcdn.net",
+];
+
+const BLOCKED_EXTERNAL_MEDIA_HOSTS = new Set([
+  "static.cdninstagram.com",
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+]);
+
+const USER_AGENT_MOBILE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1";
+
+export const PROXY_MEDIA_MAX_BYTES = 4 * 1024 * 1024; // 4MB safe serverless relay ceiling
 
 export interface ParsedXPostUrl {
   valid: boolean;
@@ -44,7 +64,9 @@ export interface ImportedXMediaCandidate {
 
 export interface FetchedXPostPreview {
   success: boolean;
-  apiProvider: "OFFICIAL";
+  apiProvider: "OFFICIAL" | "AUTOTHREADS_X_ENGINE" | "AUTOTHREADS_THREADS_ENGINE";
+  platform?: "x" | "threads";
+  providerUsed?: string;
   estimatedCostUsd: number;
   postId?: string;
   canonicalUrl?: string;
@@ -55,6 +77,41 @@ export interface FetchedXPostPreview {
   unsupportedMediaNotes?: string[];
   errorCode?: string;
   errorMessage?: string;
+}
+
+/**
+ * Detects whether an input URL is an X (Twitter) post or a Threads post.
+ */
+export function detectImportPlatform(rawUrl: string): "x" | "threads" | null {
+  let clean = String(rawUrl || "").trim();
+  if (!clean) return null;
+  if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+    clean = "https://" + clean;
+  }
+  try {
+    const host = new URL(clean).hostname.toLowerCase();
+    if (
+      host === "threads.net" ||
+      host.endsWith(".threads.net") ||
+      host === "threads.com" ||
+      host.endsWith(".threads.com")
+    ) {
+      return "threads";
+    }
+    const xHosts = [
+      "x.com",
+      "twitter.com",
+      "fixupx.com",
+      "fxtwitter.com",
+      "vxtwitter.com",
+    ];
+    if (xHosts.some((h) => host === h || host.endsWith("." + h))) {
+      return "x";
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -100,7 +157,6 @@ export function parseOfficialXPostUrl(rawUrl: string): ParsedXPostUrl {
     };
   }
 
-  // Matches /{username}/status/{numericId} or /i/web/status/{numericId} or /i/status/{numericId}
   const match = parsed.pathname.match(
     /^\/(?:([A-Za-z0-9_]{1,15})|i(?:\/web)?)\/status(?:es)?\/(\d+)(?:\/.*)?$/i
   );
@@ -167,7 +223,8 @@ export function validateOfficialXMediaDownloadUrl(rawUrl: string): {
     return {
       valid: false,
       errorCode: "UNTRUSTED_EXTERNAL_MEDIA_HOST",
-      errorMessage: "X公式メディアホスト（pbs.twimg.com / video.twimg.com）以外の取得は遮断されます。",
+      errorMessage:
+        "X公式メディアホスト（pbs.twimg.com / video.twimg.com）以外の取得は遮断されます。",
     };
   }
 
@@ -175,10 +232,212 @@ export function validateOfficialXMediaDownloadUrl(rawUrl: string): {
 }
 
 /**
- * Fetches a single public X post via Official X API v2 (`GET /2/tweets/:id`)
- * using the account's existing BYOK OAuth 1.0a credentials.
- * Estimated cost: $0.005/read (Official X API v2 pay-per-use).
- * Never fetches private/deleted posts or bypasses access controls.
+ * SSRF guard for ported Auto-Threads X + Threads post copy ingestion.
+ * Strictly allows ONLY HTTPS URLs on X media CDNs (`pbs.twimg.com`, `video.twimg.com`)
+ * and Threads/Meta media CDNs (`*.cdninstagram.com`, `*.fbcdn.net`).
+ * Blocks HTTP, IP literals, localhost, credentials in URL, and untrusted domains.
+ */
+export function validateExternalMediaDownloadUrl(rawUrl: string): {
+  valid: boolean;
+  url?: string;
+  errorCode?: string;
+  errorMessage?: string;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    return {
+      valid: false,
+      errorCode: "INVALID_MEDIA_URL",
+      errorMessage: "不正なメディアURLです。",
+    };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return {
+      valid: false,
+      errorCode: "HTTPS_REQUIRED",
+      errorMessage: "HTTPSのメディアURLのみ取り込めます。",
+    };
+  }
+
+  if (parsed.username || parsed.password || parsed.port) {
+    return {
+      valid: false,
+      errorCode: "UNTRUSTED_EXTERNAL_MEDIA_HOST",
+      errorMessage: "不正なポートまたは認証情報付きURLは遮断されます。",
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    BLOCKED_EXTERNAL_MEDIA_HOSTS.has(host) ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+    host.includes(":")
+  ) {
+    return {
+      valid: false,
+      errorCode: "UNTRUSTED_EXTERNAL_MEDIA_HOST",
+      errorMessage: "許可されていないメディアホストへのアクセスは遮断されます。",
+    };
+  }
+
+  if (ALLOWED_X_MEDIA_HOSTS.has(host)) {
+    return { valid: true, url: parsed.toString() };
+  }
+
+  const isAllowedThreadsCdn = ALLOWED_THREADS_MEDIA_HOST_SUFFIXES.some(
+    (suffix) => host.endsWith(suffix) && host.length > suffix.length
+  );
+  if (isAllowedThreadsCdn) {
+    return { valid: true, url: parsed.toString() };
+  }
+
+  return {
+    valid: false,
+    errorCode: "UNTRUSTED_EXTERNAL_MEDIA_HOST",
+    errorMessage:
+      "許可されたX / Threads公式CDNホスト以外のメディア取得は遮断されます。",
+  };
+}
+
+/**
+ * Standard Phase 8-44 Post Fetch (Ported Auto-Threads engines).
+ * - X posts: `fetchXPost` (FixTweet -> VxTwitter) — $0 API cost
+ * - Threads posts: `fetchThreadsPost` (public web HTML/JSON extraction) — $0 API cost
+ * NEVER falls back to paid X Official API v2.
+ */
+export async function fetchImportedPostFree(
+  params: {
+    url: string;
+    platform?: "x" | "threads" | "auto";
+  },
+  deps?: {
+    fetchImpl?: typeof fetch;
+  }
+): Promise<FetchedXPostPreview> {
+  const detected =
+    params.platform && params.platform !== "auto"
+      ? params.platform
+      : detectImportPlatform(params.url);
+
+  if (!detected) {
+    return {
+      success: false,
+      apiProvider: "AUTOTHREADS_X_ENGINE",
+      estimatedCostUsd: 0,
+      errorCode: "UNSUPPORTED_URL",
+      errorMessage:
+        "X (x.com / twitter.com) または Threads (threads.net / threads.com) の投稿URLを入力してください。",
+    };
+  }
+
+  if (detected === "threads") {
+    try {
+      const res = await fetchThreadsPost(params.url, { fetchImpl: deps?.fetchImpl });
+      const data = res.data;
+      const media: ImportedXMediaCandidate[] = (data.mediaItems || []).map((m, idx) => ({
+        mediaKey: `threads_${m.type}_${idx + 1}`,
+        type: m.type === "video" ? "VIDEO" : "IMAGE",
+        url: m.url,
+        previewUrl: m.type === "image" ? m.url : undefined,
+        contentType: m.type === "video" ? "video/mp4" : "image/jpeg",
+      }));
+      return {
+        success: true,
+        apiProvider: "AUTOTHREADS_THREADS_ENGINE",
+        platform: "threads",
+        providerUsed: "threadsEngine",
+        estimatedCostUsd: 0,
+        postId: data.shortcode,
+        canonicalUrl: data.canonicalUrl,
+        authorHandle: data.username.startsWith("@") ? data.username : `@${data.username}`,
+        text: data.text || "",
+        createdAt: data.fetchedAt,
+        media,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        apiProvider: "AUTOTHREADS_THREADS_ENGINE",
+        platform: "threads",
+        estimatedCostUsd: 0,
+        errorCode: "THREADS_FETCH_FAILED",
+        errorMessage: err?.message || "Threads投稿の取得に失敗しました。",
+      };
+    }
+  }
+
+  // X post via ported Auto-Threads xEngine (ZERO paid X API fallback)
+  try {
+    const res = await fetchXPost(params.url, { fetchImpl: deps?.fetchImpl });
+    const data = res.data;
+    const media: ImportedXMediaCandidate[] = [];
+    const unsupportedMediaNotes: string[] = [];
+
+    for (let idx = 0; idx < (data.media || []).length; idx++) {
+      const m = data.media[idx];
+      if (m.type === "gif") {
+        unsupportedMediaNotes.push(
+          "アニメーションGIFはX-Driver自動投稿の初期制限により対象外です（画像・MP4動画のみ対応）。"
+        );
+        continue;
+      }
+      const durationSeconds =
+        typeof m.durationMs === "number" ? Math.ceil(m.durationMs / 1000) : undefined;
+      if (
+        m.type === "video" &&
+        durationSeconds &&
+        durationSeconds > MEDIA_LIMITS.VIDEO_MAX_DURATION_SECONDS
+      ) {
+        unsupportedMediaNotes.push(
+          `動画（${durationSeconds}秒）は上限（${MEDIA_LIMITS.VIDEO_MAX_DURATION_SECONDS}秒）を超えているため取り込み対象外です。`
+        );
+        continue;
+      }
+      media.push({
+        mediaKey: m.id || `x_${m.type}_${idx + 1}`,
+        type: m.type === "video" ? "VIDEO" : "IMAGE",
+        url: m.url,
+        previewUrl: m.previewUrl || (m.type === "image" ? m.url : undefined),
+        contentType: m.mimeType || (m.type === "video" ? "video/mp4" : "image/jpeg"),
+        durationSeconds,
+      });
+    }
+
+    return {
+      success: true,
+      apiProvider: "AUTOTHREADS_X_ENGINE",
+      platform: "x",
+      providerUsed: res.providerUsed,
+      estimatedCostUsd: 0,
+      postId: data.postId,
+      canonicalUrl: data.canonicalUrl,
+      authorHandle: data.author?.username
+        ? `@${data.author.username.replace(/^@/, "")}`
+        : "",
+      text: data.text || "",
+      createdAt: data.createdAt,
+      media,
+      unsupportedMediaNotes:
+        unsupportedMediaNotes.length > 0 ? unsupportedMediaNotes : undefined,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      apiProvider: "AUTOTHREADS_X_ENGINE",
+      platform: "x",
+      estimatedCostUsd: 0,
+      errorCode: err?.code || "X_FETCH_FAILED",
+      errorMessage: err?.message || "X投稿の取得に失敗しました。",
+    };
+  }
+}
+
+/**
+ * Legacy helper retained only for isolated unit test compatibility.
+ * Phase 8-44 strictly does NOT use this as the standard post copy method or automatic fallback.
  */
 export async function fetchOfficialXPostByUrl(
   params: {
@@ -228,7 +487,7 @@ export async function fetchOfficialXPostByUrl(
           apiProvider: "OFFICIAL",
           estimatedCostUsd: 0,
           errorCode: "X_API_AUTH_OR_PERMISSION_ERROR",
-          errorMessage: `X公式APIの認証・権限エラー (HTTP ${res.status})。APIキー設定を確認するか、手動貼り付けをご利用ください。`,
+          errorMessage: `X公式APIの認証・権限エラー (HTTP ${res.status})。`,
         };
       }
       if (res.status === 402) {
@@ -237,7 +496,7 @@ export async function fetchOfficialXPostByUrl(
           apiProvider: "OFFICIAL",
           estimatedCostUsd: 0,
           errorCode: "PAYMENT_REQUIRED",
-          errorMessage: "X公式APIのクレジット残高不足 (HTTP 402) のため取得できませんでした。手動貼り付けをご利用ください。",
+          errorMessage: "X公式APIのクレジット残高不足 (HTTP 402)。",
         };
       }
       if (res.status === 429) {
@@ -246,7 +505,7 @@ export async function fetchOfficialXPostByUrl(
           apiProvider: "OFFICIAL",
           estimatedCostUsd: 0,
           errorCode: "RATE_LIMIT_EXCEEDED",
-          errorMessage: "X公式APIのレート制限に達しました (HTTP 429)。時間を空けて再試行してください。",
+          errorMessage: "X公式APIのレート制限に達しました (HTTP 429)。",
         };
       }
       return {
@@ -260,15 +519,12 @@ export async function fetchOfficialXPostByUrl(
 
     const json: any = JSON.parse(rawText);
     if (!json?.data || !json.data.id) {
-      const apiErrTitle = json?.errors?.[0]?.title || "";
       return {
         success: false,
         apiProvider: "OFFICIAL",
         estimatedCostUsd: 0,
         errorCode: "POST_NOT_ACCESSIBLE",
-        errorMessage: apiErrTitle
-          ? `投稿を取得できませんでした（非公開・削除済み・アクセス制限: ${apiErrTitle}）。`
-          : "投稿を取得できませんでした（非公開・削除済み、またはアクセス制限）。",
+        errorMessage: "投稿を取得できませんでした（非公開・削除済み、またはアクセス制限）。",
       };
     }
 
@@ -335,10 +591,6 @@ export async function fetchOfficialXPostByUrl(
               durationSeconds,
             });
           }
-        } else {
-          unsupportedMediaNotes.push(
-            "X公式APIレスポンスからMP4動画URLを取得できませんでした（動画ファイルを手動添付してください）。"
-          );
         }
       } else if (m.type === "animated_gif") {
         unsupportedMediaNotes.push("アニメーションGIFは未対応のため取り込み対象外です。");
@@ -348,6 +600,7 @@ export async function fetchOfficialXPostByUrl(
     return {
       success: true,
       apiProvider: "OFFICIAL",
+      platform: "x",
       estimatedCostUsd: X_API_PRICING.TWEET_READ_PER_ITEM_USD,
       postId: String(json.data.id),
       canonicalUrl: authorHandle
@@ -371,35 +624,30 @@ export async function fetchOfficialXPostByUrl(
 }
 
 /**
- * SSRF-safe ingestion of an allowlisted official X media URL (pbs.twimg.com / video.twimg.com)
- * into X-Driver's isolated R2 path: `x-driver/{userId}/{xAccountId}/{UUID}.{ext}`.
- * Validates redirect targets, Content-Type, byte size limit, and magic bytes.
+ * Downloads and magic-byte validates an external media buffer from allowlisted X/Threads CDN hosts.
  */
-export async function ingestOfficialXMediaToStorage(
+export async function fetchValidatedExternalMediaBuffer(
   params: {
     mediaUrl: string;
-    expectedKind: "IMAGE" | "VIDEO";
-    userId: string;
-    xAccountId: string;
+    expectedKind?: "IMAGE" | "VIDEO";
+    maxBytes?: number;
+    validator?: typeof validateExternalMediaDownloadUrl;
   },
   deps?: {
     fetchImpl?: typeof fetch;
-    env?: Record<string, string | undefined>;
-    uploadBufferImpl?: typeof uploadValidatedBufferToStorage;
   }
 ): Promise<{
   success: boolean;
-  url?: string;
+  buffer?: Buffer;
   kind?: "IMAGE" | "VIDEO";
-  mimeType?: string;
-  sizeBytes?: number;
+  mimeType?: AllowedMediaMimeType;
   errorCode?: string;
   errorMessage?: string;
 }> {
   const fetchImpl = deps?.fetchImpl ?? fetch;
-  const uploadImpl = deps?.uploadBufferImpl ?? uploadValidatedBufferToStorage;
+  const validator = params.validator ?? validateExternalMediaDownloadUrl;
 
-  const urlCheck = validateOfficialXMediaDownloadUrl(params.mediaUrl);
+  const urlCheck = validator(params.mediaUrl);
   if (!urlCheck.valid || !urlCheck.url) {
     return {
       success: false,
@@ -408,11 +656,18 @@ export async function ingestOfficialXMediaToStorage(
     };
   }
 
-  // Manual redirect handling (max 2 hops) so redirect targets are ALSO validated against allowlist!
+  // Manual redirect handling (max 3 hops) so EVERY redirect target is also allowlist-validated!
   let currentUrl = urlCheck.url;
   let res: Response | null = null;
-  for (let hop = 0; hop < 3; hop++) {
-    res = await fetchImpl(currentUrl, { method: "GET", redirect: "manual" });
+  for (let hop = 0; hop < 4; hop++) {
+    res = await fetchImpl(currentUrl, {
+      method: "GET",
+      redirect: "manual",
+      headers: {
+        "User-Agent": USER_AGENT_MOBILE,
+        Accept: "*/*",
+      },
+    });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       if (!loc) {
@@ -423,7 +678,7 @@ export async function ingestOfficialXMediaToStorage(
         };
       }
       const nextResolved = new URL(loc, currentUrl).toString();
-      const nextCheck = validateOfficialXMediaDownloadUrl(nextResolved);
+      const nextCheck = validator(nextResolved);
       if (!nextCheck.valid || !nextCheck.url) {
         return {
           success: false,
@@ -446,7 +701,10 @@ export async function ingestOfficialXMediaToStorage(
   }
 
   const maxBytes =
-    params.expectedKind === "VIDEO" ? MEDIA_LIMITS.VIDEO_MAX_BYTES : MEDIA_LIMITS.IMAGE_MAX_BYTES;
+    params.maxBytes ??
+    (params.expectedKind === "VIDEO"
+      ? MEDIA_LIMITS.VIDEO_MAX_BYTES
+      : MEDIA_LIMITS.IMAGE_MAX_BYTES);
   const headerLen = Number(res.headers.get("content-length") || 0);
   if (headerLen > maxBytes) {
     return {
@@ -454,7 +712,7 @@ export async function ingestOfficialXMediaToStorage(
       errorCode: params.expectedKind === "VIDEO" ? "VIDEO_SIZE_EXCEEDED" : "IMAGE_SIZE_EXCEEDED",
       errorMessage:
         params.expectedKind === "VIDEO"
-          ? "動画容量が100MB上限を超えています。"
+          ? "動画容量が上限を超えています。"
           : "画像容量が5MB上限を超えています。",
     };
   }
@@ -478,7 +736,7 @@ export async function ingestOfficialXMediaToStorage(
     };
   }
 
-  if (detected.kind !== params.expectedKind) {
+  if (params.expectedKind && detected.kind !== params.expectedKind) {
     return {
       success: false,
       errorCode: "MEDIA_KIND_MISMATCH",
@@ -486,12 +744,65 @@ export async function ingestOfficialXMediaToStorage(
     };
   }
 
+  return {
+    success: true,
+    buffer,
+    kind: detected.kind,
+    mimeType: detected.mimeType,
+  };
+}
+
+/**
+ * SSRF-safe ingestion of allowlisted X or Threads CDN media URL
+ * into X-Driver's isolated R2 path: `x-driver/{userId}/{xAccountId}/{UUID}.{ext}`.
+ */
+export async function ingestExternalMediaToStorage(
+  params: {
+    mediaUrl: string;
+    expectedKind: "IMAGE" | "VIDEO";
+    userId: string;
+    xAccountId: string;
+  },
+  deps?: {
+    fetchImpl?: typeof fetch;
+    env?: Record<string, string | undefined>;
+    uploadBufferImpl?: typeof uploadValidatedBufferToStorage;
+  }
+): Promise<{
+  success: boolean;
+  url?: string;
+  kind?: "IMAGE" | "VIDEO";
+  mimeType?: string;
+  sizeBytes?: number;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const uploadImpl = deps?.uploadBufferImpl ?? uploadValidatedBufferToStorage;
+
+  const dl = await fetchValidatedExternalMediaBuffer(
+    {
+      mediaUrl: params.mediaUrl,
+      expectedKind: params.expectedKind,
+      validator: validateExternalMediaDownloadUrl,
+    },
+    { fetchImpl }
+  );
+
+  if (!dl.success || !dl.buffer || !dl.mimeType || !dl.kind) {
+    return {
+      success: false,
+      errorCode: dl.errorCode,
+      errorMessage: dl.errorMessage,
+    };
+  }
+
   const saved = await uploadImpl(
     {
       userId: params.userId,
       xAccountId: params.xAccountId,
-      buffer,
-      mimeType: detected.mimeType,
+      buffer: dl.buffer,
+      mimeType: dl.mimeType,
     },
     { env: deps?.env, fetchImpl }
   );
@@ -507,8 +818,35 @@ export async function ingestOfficialXMediaToStorage(
   return {
     success: true,
     url: saved.publicUrl,
-    kind: detected.kind,
-    mimeType: detected.mimeType,
-    sizeBytes: buffer.length,
+    kind: dl.kind,
+    mimeType: dl.mimeType,
+    sizeBytes: dl.buffer.length,
   };
+}
+
+/**
+ * Strict X-only wrapper preserved for backward compatibility with Phase 8-43 tests.
+ */
+export async function ingestOfficialXMediaToStorage(
+  params: {
+    mediaUrl: string;
+    expectedKind: "IMAGE" | "VIDEO";
+    userId: string;
+    xAccountId: string;
+  },
+  deps?: {
+    fetchImpl?: typeof fetch;
+    env?: Record<string, string | undefined>;
+    uploadBufferImpl?: typeof uploadValidatedBufferToStorage;
+  }
+) {
+  const check = validateOfficialXMediaDownloadUrl(params.mediaUrl);
+  if (!check.valid) {
+    return {
+      success: false,
+      errorCode: check.errorCode,
+      errorMessage: check.errorMessage,
+    };
+  }
+  return ingestExternalMediaToStorage(params, deps);
 }

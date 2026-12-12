@@ -1056,7 +1056,7 @@ export default function StockClientPage({
                 cursor: "pointer",
               }}
             >
-              📥 投稿を取り込む
+              📥 投稿をコピー・取り込む（X / Threads）
             </button>
             <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
               X公式API対応・画像自動最適化
@@ -1898,7 +1898,7 @@ export default function StockClientPage({
         />
       )}
 
-      {/* X Post Import Modal (Phase 8-43) */}
+      {/* Auto-Threads Ported Post Copy & Import Modal (Phase 8-44) */}
       {activeAccountId && (
         <PostImportModal
           isOpen={isImportModalOpen}
@@ -1909,17 +1909,36 @@ export default function StockClientPage({
               ? accounts.map((a) => ({ id: a.id, handle: a.handle }))
               : [{ id: activeAccountId, handle: currentAccount?.handle || "account" }]
           }
-          onApplyToForm={({ targetAccountId, content, mediaItems, sourceUrl }) => {
+          onApplyToForm={({ targetAccountId, content, replyContent, mediaItems, sourceUrl }) => {
             if (targetAccountId && targetAccountId !== activeAccountId) {
               setSelectedAccountId(targetAccountId);
               router.push(`/dashboard/accounts/${targetAccountId}/stock`);
             }
             setNewContent(content);
+            if (replyContent !== undefined) {
+              setNewReplyContent(replyContent);
+            }
             setNewMediaItems(mediaItems);
             setNewStockFeedback({
               text: sourceUrl
                 ? "✓ 取り込み内容をフォームへ反映しました（確認後に「ストックに登録する」を押してください）"
                 : "✓ 貼り付け内容をフォームへ反映しました（確認後に「ストックに登録する」を押してください）",
+              type: "success",
+            });
+          }}
+          onBatchSaved={(savedCount, targetAccountId) => {
+            stockPageCacheRef.current = {};
+            if (targetAccountId === activeAccountId) {
+              fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
+              fetch("/api/media/usage")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((u) => {
+                  if (u) setMediaUsageSummary(u);
+                })
+                .catch(() => {});
+            }
+            setNewStockFeedback({
+              text: `✓ トレイから ${savedCount}件をストックへ一括登録しました`,
               type: "success",
             });
           }}

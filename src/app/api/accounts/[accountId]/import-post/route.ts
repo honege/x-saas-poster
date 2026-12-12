@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { decryptSecret } from "@/lib/crypto";
 import {
-  fetchOfficialXPostByUrl,
-  ingestOfficialXMediaToStorage,
-  parseOfficialXPostUrl,
+  fetchImportedPostFree,
+  fetchValidatedExternalMediaBuffer,
+  ingestExternalMediaToStorage,
+  PROXY_MEDIA_MAX_BYTES,
 } from "@/lib/xPostImportService";
 import { clearMediaUsageCacheForUser } from "@/lib/mediaUsageService";
 
@@ -31,11 +31,6 @@ export async function POST(
         id: true,
         userId: true,
         handle: true,
-        apiKey: true,
-        apiSecret: true,
-        accessToken: true,
-        accessSecret: true,
-        postingApiProvider: true,
       },
     });
 
@@ -47,46 +42,29 @@ export async function POST(
     const action = typeof body?.action === "string" ? body.action.trim() : "fetch";
 
     // ============================================================
-    // Action 1: Explicit user-triggered fetch via Official X API v2
+    // Action 1: Auto-Threads ported FREE fetch (X & Threads)
+    // ZERO paid X Official API calls and ZERO automatic fallback!
     // ============================================================
     if (action === "fetch") {
       const url = typeof body?.url === "string" ? body.url.trim() : "";
-      const parsed = parseOfficialXPostUrl(url);
-      if (!parsed.valid) {
+      const platform =
+        body?.platform === "x" || body?.platform === "threads" ? body.platform : "auto";
+
+      if (!url) {
         return NextResponse.json(
-          { error: parsed.errorMessage, errorCode: parsed.errorCode },
+          { error: "X または Threads の投稿URLを入力してください。", errorCode: "EMPTY_URL" },
           { status: 400 }
         );
       }
 
-      if (!account.apiKey || !account.apiSecret || !account.accessToken || !account.accessSecret) {
-        return NextResponse.json(
-          {
-            error:
-              "このアカウントにはX公式APIの認証キーが未設定のためURL取得できません。下の「手動貼り付け」から本文・画像・動画を取り込んでください。",
-            errorCode: "OFFICIAL_API_CREDENTIALS_MISSING",
-          },
-          { status: 400 }
-        );
-      }
-
-      const preview = await fetchOfficialXPostByUrl({
-        url,
-        credentials: {
-          apiKey: decryptSecret(account.apiKey),
-          apiSecret: decryptSecret(account.apiSecret),
-          accessToken: decryptSecret(account.accessToken),
-          accessSecret: decryptSecret(account.accessSecret),
-        },
-      });
-
+      const preview = await fetchImportedPostFree({ url, platform });
       if (!preview.success) {
         return NextResponse.json(
           {
             error: preview.errorMessage || "投稿の取得に失敗しました。",
             errorCode: preview.errorCode,
             apiProvider: preview.apiProvider,
-            estimatedCostUsd: preview.estimatedCostUsd,
+            estimatedCostUsd: 0,
           },
           { status: 400 }
         );
@@ -96,7 +74,8 @@ export async function POST(
     }
 
     // ============================================================
-    // Action 2: SSRF-safe ingest of official X media URL into R2
+    // Action 2: SSRF-safe ingest of X/Threads CDN media into X-Driver R2
+    // Path strictly isolated to `x-driver/{userId}/{xAccountId}/{UUID}.{ext}`
     // ============================================================
     if (action === "ingest_media") {
       const mediaUrl = typeof body?.mediaUrl === "string" ? body.mediaUrl.trim() : "";
@@ -106,7 +85,7 @@ export async function POST(
         return NextResponse.json({ error: "mediaUrl が必要です。" }, { status: 400 });
       }
 
-      const ingested = await ingestOfficialXMediaToStorage({
+      const ingested = await ingestExternalMediaToStorage({
         mediaUrl,
         expectedKind,
         userId,
@@ -130,6 +109,49 @@ export async function POST(
         kind: ingested.kind,
         mimeType: ingested.mimeType,
         sizeBytes: ingested.sizeBytes,
+      });
+    }
+
+    // ============================================================
+    // Action 3: CORS-safe authenticated media relay for clipboard copy / save
+    // Strictly allowlisted X/Threads CDN hosts, max 4MB, magic-byte checked
+    // ============================================================
+    if (action === "proxy_media") {
+      const mediaUrl = typeof body?.mediaUrl === "string" ? body.mediaUrl.trim() : "";
+      const expectedKind =
+        body?.expectedKind === "VIDEO"
+          ? "VIDEO"
+          : body?.expectedKind === "IMAGE"
+            ? "IMAGE"
+            : undefined;
+
+      if (!mediaUrl) {
+        return NextResponse.json({ error: "mediaUrl が必要です。" }, { status: 400 });
+      }
+
+      const dl = await fetchValidatedExternalMediaBuffer({
+        mediaUrl,
+        expectedKind,
+        maxBytes: PROXY_MEDIA_MAX_BYTES,
+      });
+
+      if (!dl.success || !dl.buffer || !dl.mimeType) {
+        return NextResponse.json(
+          {
+            error: dl.errorMessage || "メディアの取得に失敗しました。",
+            errorCode: dl.errorCode,
+          },
+          { status: 400 }
+        );
+      }
+
+      return new NextResponse(new Uint8Array(dl.buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": dl.mimeType,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
       });
     }
 

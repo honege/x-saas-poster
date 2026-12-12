@@ -2,9 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAccount } from '@/components/AccountContext';
+import { PostCopyImporterPanel } from '@/components/stock/PostCopyImporterPanel';
 
 export default function TargetClientPage({ account, initialTargets }: { account: any, initialTargets: any[] }) {
   const router = useRouter();
+  const { accounts } = useAccount();
   const [targets, setTargets] = useState(initialTargets);
   
   // Settings State
@@ -112,7 +115,26 @@ export default function TargetClientPage({ account, initialTargets }: { account:
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      
+      {/* Auto-Threads Ported Post Copy & Batch Stock Importer (Phase 8-44) */}
+      <div
+        className="glass-panel"
+        style={{
+          padding: '20px',
+          borderRadius: '12px',
+          background: 'linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(15, 23, 42, 0.6))',
+          border: '1px solid rgba(139, 92, 246, 0.35)',
+        }}
+      >
+        <PostCopyImporterPanel
+          currentAccountId={account.id}
+          accounts={
+            accounts && accounts.length > 0
+              ? accounts.map((a) => ({ id: a.id, handle: a.handle }))
+              : [{ id: account.id, handle: account.handle }]
+          }
+        />
+      </div>
+
       {/* Auto-Quote Workflow Overview (Master Spec) */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#60a5fa', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
