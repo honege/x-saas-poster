@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { isXDispatchEnabled, isTestPostDispatchEnabled } from '@/lib/safetySwitch';
 import {
   resolveDecryptedExternalApiKey,
   verifyExternalApiKeyConnection,
@@ -125,6 +126,19 @@ export async function POST(
   { params }: { params: Promise<{ accountId: string }> }
 ) {
   try {
+    // 0. Global Safety Kill Switch Check: Fail Closed while paused
+    if (!isXDispatchEnabled() && !isTestPostDispatchEnabled()) {
+      return NextResponse.json(
+        {
+          success: false,
+          outcome: 'BLOCKED',
+          errorCode: 'DISPATCH_PAUSED',
+          errorMessage: '外部投稿は安全停止スイッチにより一時停止中です（X_API_DISPATCH_ENABLED / X_TEST_POST_ENABLED !== true）。',
+        },
+        { status: 503 }
+      );
+    }
+
     // 1. CSRF same-origin validation
     const csrf = validateSameOriginCsrf(req.headers);
     if (!csrf.ok) {

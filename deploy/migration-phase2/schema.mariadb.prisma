@@ -1,0 +1,246 @@
+// X-Driver MariaDB (Xserver Standard) Target Prisma Schema Draft (Isolated Prep)
+// NOTE: Do NOT overwrite production prisma/schema.prisma until Phase 3 (Xserver MariaDB cutover).
+// Differences from PostgreSQL schema:
+// 1. datasource provider = "mysql" (MariaDB 10.6+ compatible)
+// 2. All @id, FK, and @unique String columns use @db.VarChar(191) to stay safely within InnoDB index prefix limits under utf8mb4.
+// 3. Long free-text / JSON / encrypted cipher fields use @db.Text / @db.LongText.
+// 4. All Post IDs (newPostId, publishedTweetId, originalPostId, xUserId, tweetId) remain String (VARCHAR/TEXT) for zero 64-bit precision loss.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                       String    @id @default(uuid()) @db.VarChar(191)
+  name                     String?   @db.VarChar(255)
+  email                    String?   @unique @db.VarChar(191)
+  password                 String?   @db.Text
+  emailVerified            DateTime? @db.DateTime(3)
+  image                    String?   @db.Text
+  stripeCustomerId         String?   @unique @db.VarChar(191)
+  stripeSubscriptionId     String?   @unique @db.VarChar(191)
+  stripePriceId            String?   @db.VarChar(191)
+  stripeCurrentPeriodEnd   DateTime? @db.DateTime(3)
+  subscriptionTier         String    @default("FREE") @db.VarChar(64)
+  globalTwitterApisApiKey  String?   @db.Text
+  globalTwitterApiIoApiKey String?   @db.Text
+  createdAt                DateTime  @default(now()) @db.DateTime(3)
+  updatedAt                DateTime  @updatedAt @db.DateTime(3)
+
+  accounts  Account[]
+  sessions  Session[]
+  xAccounts XAccount[]
+}
+
+model Account {
+  id                String  @id @default(cuid()) @db.VarChar(191)
+  userId            String  @db.VarChar(191)
+  type              String  @db.VarChar(191)
+  provider          String  @db.VarChar(191)
+  providerAccountId String  @db.VarChar(191)
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String? @db.VarChar(191)
+  scope             String? @db.Text
+  id_token          String? @db.Text
+  session_state     String? @db.Text
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid()) @db.VarChar(191)
+  sessionToken String   @unique @db.VarChar(191)
+  userId       String   @db.VarChar(191)
+  expires      DateTime @db.DateTime(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String   @db.VarChar(191)
+  token      String   @unique @db.VarChar(191)
+  expires    DateTime @db.DateTime(3)
+
+  @@unique([identifier, token])
+}
+
+model XAccount {
+  id                    String   @id @default(uuid()) @db.VarChar(191)
+  userId                String   @db.VarChar(191)
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle                String   @db.VarChar(191)
+  apiKey                String?  @db.Text
+  apiSecret             String?  @db.Text
+  accessToken           String?  @db.Text
+  accessSecret          String?  @db.Text
+  proxyUrl              String?  @db.Text
+  isActive              Boolean  @default(false)
+  postIntervalMin       Int      @default(60)
+  postIntervalMax       Int      @default(120)
+  scheduleSlots         String?  @db.LongText
+
+  autoReplyEnabled      Boolean  @default(false)
+  replyThreshold        Int      @default(1000)
+  replyTemplate         String?  @db.Text
+  selfReplyMode         String   @default("NOTIFY_ONLY") @db.VarChar(64)
+  replyMediaUrl         String?  @db.Text
+
+  qrtCommentMode        String   @default("AI") @db.VarChar(64)
+  qrtPostOrder          String   @default("RANDOM") @db.VarChar(64)
+  customComments        CommentStock[]
+
+  dailyApiLimit         Int      @default(45)
+  dailyPostCount        Int      @default(0)
+  lastPostDate          String?  @db.VarChar(32)
+  postStartHour         Int      @default(9)
+  postEndHour           Int      @default(23)
+
+  normalPostEnabled     Boolean  @default(false)
+  normalPostOrder       String   @default("SEQUENTIAL") @db.VarChar(64)
+  normalPostInterval    Int      @default(60)
+  normalPostFluctuation Int      @default(15)
+  autoCleanupHours      Int      @default(0)
+  normalPostReplyDelay  Int      @default(5)
+  lineNotifyToken       String?  @db.Text
+  normalPostStocks      NormalPostStock[]
+
+  postingApiProvider    String   @default("OFFICIAL") @db.VarChar(64)
+  twitterApisApiKey     String?  @db.Text
+  twitterApiIoApiKey    String?  @db.Text
+
+  createdAt             DateTime @default(now()) @db.DateTime(3)
+  updatedAt             DateTime @updatedAt @db.DateTime(3)
+
+  targetAccounts        TargetAccount[]
+  postLogs              PostLog[]
+  targetTweetStocks     TargetTweetStock[]
+  postJobs              PostJob[]
+
+  @@index([userId])
+}
+
+enum JobType {
+  NORMAL_POST
+  NORMAL_REPLY
+  QUOTE_POST
+  BUZZ_REPLY
+  VIDEO_POST
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+model PostJob {
+  id               String    @id @default(uuid()) @db.VarChar(191)
+  xAccountId       String    @db.VarChar(191)
+  xAccount         XAccount  @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  jobType          JobType
+  status           JobStatus @default(PENDING)
+  scheduledAt      DateTime  @db.DateTime(3)
+  publishedAt      DateTime? @db.DateTime(3)
+  idempotencyKey   String    @unique @db.VarChar(191)
+  workerId         String?   @db.VarChar(191)
+  lockedAt         DateTime? @db.DateTime(3)
+  attemptCount     Int       @default(0)
+  maxAttempts      Int       @default(3)
+  nextRetryAt      DateTime? @db.DateTime(3)
+  errorCode        String?   @db.VarChar(191)
+  errorMessage     String?   @db.Text
+  publishedTweetId String?   @db.VarChar(64)
+  sourceStockId    String?   @db.VarChar(191)
+  parentJobId      String?   @db.VarChar(191)
+  payload          Json
+  createdAt        DateTime  @default(now()) @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @db.DateTime(3)
+
+  @@index([status, scheduledAt])
+  @@index([status, lockedAt])
+  @@index([xAccountId, status])
+}
+
+model NormalPostStock {
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  content        String   @db.Text
+  mediaUrls      String?  @db.Text
+  replyContent   String?  @db.Text
+  replyMediaUrls String?  @db.Text
+  isPosted       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, isPosted, createdAt])
+}
+
+model CommentStock {
+  id         String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId String   @db.VarChar(191)
+  xAccount   XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  content    String   @db.Text
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId])
+}
+
+model TargetAccount {
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  handle         String   @db.VarChar(191)
+  xUserId        String?  @db.VarChar(64)
+  minLikesFilter Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @db.DateTime(3)
+
+  @@index([xAccountId])
+}
+
+model PostLog {
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  postType       String   @db.VarChar(64)
+  targetHandle   String?  @db.VarChar(191)
+  originalPostId String?  @db.VarChar(64)
+  newPostId      String?  @db.VarChar(64)
+  status         String   @db.VarChar(64)
+  apiProvider    String?  @default("OFFICIAL") @db.VarChar(64)
+  apiCostUsd     Float?
+  replyPosted    Boolean  @default(false)
+  replyContent   String?  @db.Text
+  replyMediaUrls String?  @db.Text
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, createdAt])
+}
+
+model TargetTweetStock {
+  id           String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId   String   @db.VarChar(191)
+  xAccount     XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  targetHandle String   @db.VarChar(191)
+  tweetId      String   @db.VarChar(64)
+  text         String   @db.Text
+  isQuoted     Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId])
+}

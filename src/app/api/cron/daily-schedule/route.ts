@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { coordinateAllActiveAccounts } from '@/lib/queue/scheduleCoordinator';
 import { prisma } from '@/lib/prisma';
 import { verifyCronRequest } from '@/lib/cronAuth';
+import { isXDispatchEnabled } from '@/lib/safetySwitch';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // Up to 60 seconds
@@ -18,6 +19,15 @@ async function handleDailyScheduleCron(req: Request) {
   const { searchParams } = new URL(req.url);
   const authError = verifyCronRequest(req, 'X-Driver Daily-Schedule Cron');
   if (authError) return authError;
+
+  // Safety Kill Switch Check: Fail Closed (prevent new PostJob generation while paused)
+  if (!isXDispatchEnabled()) {
+    return NextResponse.json({
+      success: true,
+      paused: true,
+      message: 'Daily schedule generation is safely PAUSED (X_API_DISPATCH_ENABLED !== true). No PostJobs were created.',
+    });
+  }
 
   try {
     const daysAhead = parseInt(searchParams.get('days') || '2', 10); // Default to 2 days to cover midnight slots (00:00-02:59)
