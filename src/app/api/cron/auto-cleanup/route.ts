@@ -3,21 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { TwitterApi } from 'twitter-api-v2';
 import { decryptSecret } from '@/lib/crypto';
 import { isXDispatchEnabled } from '@/lib/safetySwitch';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const key = searchParams.get('key');
-  const cronSecret = process.env.CRON_SECRET;
-
-  const isAuthorized = 
-    key === 'x-driver-cron-secret-key-2026' ||
-    (cronSecret && (key === cronSecret || req.headers.get('authorization') === `Bearer ${cronSecret}`));
-
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const authError = verifyCronRequest(req, 'X-Driver Auto-Cleanup Cron');
+  if (authError) return authError;
 
   // Safety Kill Switch Check: Fail Closed
   if (!isXDispatchEnabled()) {
@@ -29,7 +21,7 @@ export async function GET(req: Request) {
     });
   }
 
-  // 1. Fetch active accounts that have auto-cleanup enabled
+  // 1. Fetch active accounts that have auto-cleanup enabled (minimal columns only)
   const activeAccounts = await prisma.xAccount.findMany({
     where: {
       isActive: true,
@@ -38,7 +30,16 @@ export async function GET(req: Request) {
       apiSecret: { not: null },
       accessToken: { not: null },
       accessSecret: { not: null },
-    }
+    },
+    select: {
+      id: true,
+      handle: true,
+      autoCleanupHours: true,
+      apiKey: true,
+      apiSecret: true,
+      accessToken: true,
+      accessSecret: true,
+    },
   });
 
   const results = [];
@@ -62,6 +63,10 @@ export async function GET(req: Request) {
           status: 'SUCCESS',
           newPostId: { not: null },
           createdAt: { lt: cutoffTime }
+        },
+        select: {
+          id: true,
+          newPostId: true,
         },
         take: 10 // Limit deletion per cron run to avoid rate limits (50 per 15 min limit on X API)
       });

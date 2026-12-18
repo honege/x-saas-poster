@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { coordinateAllActiveAccounts } from '@/lib/queue/scheduleCoordinator';
 import { prisma } from '@/lib/prisma';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // Up to 60 seconds
@@ -15,25 +16,8 @@ export async function POST(req: Request) {
 
 async function handleDailyScheduleCron(req: Request) {
   const { searchParams } = new URL(req.url);
-  const cronSecret = process.env.CRON_SECRET || 'x-driver-cron-secret-key-2026';
-  const authHeader = req.headers.get('authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
-
-  // Header-based authentication (secure, no URL logging)
-  let isAuthorized = bearerToken === cronSecret;
-
-  // Development/Test fallback with warning for query key
-  if (!isAuthorized && process.env.NODE_ENV !== 'production') {
-    const queryKey = searchParams.get('key');
-    if (queryKey === cronSecret || queryKey === 'x-driver-cron-secret-key-2026') {
-      isAuthorized = true;
-      console.warn('[SECURITY] Daily Schedule CRON invoked with query param ?key=. Use Authorization: Bearer header instead.');
-    }
-  }
-
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized: Valid Authorization header required' }, { status: 401 });
-  }
+  const authError = verifyCronRequest(req, 'X-Driver Daily-Schedule Cron');
+  if (authError) return authError;
 
   try {
     const daysAhead = parseInt(searchParams.get('days') || '2', 10); // Default to 2 days to cover midnight slots (00:00-02:59)

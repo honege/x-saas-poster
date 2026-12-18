@@ -6,21 +6,13 @@ import { postSelfReply } from '@/lib/twitter';
 import { deleteSupabaseMedia } from '@/lib/supabase';
 import { decryptSecret } from '@/lib/crypto';
 import { isXDispatchEnabled } from '@/lib/safetySwitch';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const key = searchParams.get('key');
-  const cronSecret = process.env.CRON_SECRET;
-
-  const isAuthorized = 
-    key === 'x-driver-cron-secret-key-2026' ||
-    (cronSecret && (key === cronSecret || req.headers.get('authorization') === `Bearer ${cronSecret}`));
-
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const authError = verifyCronRequest(req, 'X-Driver Auto-Reply Cron');
+  if (authError) return authError;
 
   // Safety switch check: Fail Closed
   if (!isXDispatchEnabled()) {
@@ -32,6 +24,7 @@ export async function GET(req: Request) {
     });
   }
 
+  // Fetch only minimal required columns (excluding large scheduleSlots JSON & unused fields)
   const activeAccounts = await prisma.xAccount.findMany({
     where: {
       isActive: true,
@@ -39,12 +32,71 @@ export async function GET(req: Request) {
       apiSecret: { not: null },
       accessToken: { not: null },
       accessSecret: { not: null },
-    }
+    },
+    select: {
+      id: true,
+      handle: true,
+      apiKey: true,
+      apiSecret: true,
+      accessToken: true,
+      accessSecret: true,
+      normalPostReplyDelay: true,
+      autoReplyEnabled: true,
+      replyThreshold: true,
+      selfReplyMode: true,
+      lineNotifyToken: true,
+      replyTemplate: true,
+      replyMediaUrl: true,
+    },
   });
+
+  if (activeAccounts.length === 0) {
+    return NextResponse.json({ success: true, results: [] });
+  }
+
+  // Batch-fetch pending CSV self-replies across all active accounts in 1 query (instead of N queries/minute)
+  const activeAccountIds = activeAccounts.map((a) => a.id);
+  const allPendingReplies = await prisma.postLog.findMany({
+    where: {
+      xAccountId: { in: activeAccountIds },
+      postType: 'NORMAL_POST',
+      status: 'SUCCESS',
+      replyPosted: false,
+      replyContent: { not: null },
+    },
+    select: {
+      id: true,
+      xAccountId: true,
+      newPostId: true,
+      replyContent: true,
+      replyMediaUrls: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+  });
+
+  const pendingByAccount = new Map<string, typeof allPendingReplies>();
+  for (const log of allPendingReplies) {
+    const arr = pendingByAccount.get(log.xAccountId) || [];
+    arr.push(log);
+    pendingByAccount.set(log.xAccountId, arr);
+  }
 
   const results = [];
 
   for (const account of activeAccounts) {
+    const delayMinutes = account.normalPostReplyDelay || 5;
+    const cutoffMs = Date.now() - delayMinutes * 60 * 1000;
+    const pendingReplies = (pendingByAccount.get(account.id) || []).filter(
+      (log) => log.createdAt.getTime() < cutoffMs
+    );
+
+    // Skip accounts with neither due self-replies nor buzz monitoring enabled
+    if (pendingReplies.length === 0 && !account.autoReplyEnabled) {
+      continue;
+    }
+
     try {
       const rawApiKey = decryptSecret(account.apiKey!);
       const rawApiSecret = decryptSecret(account.apiSecret!);
@@ -62,20 +114,6 @@ export async function GET(req: Request) {
       // PART 1: CSV AUTO-REPLY AFTER DELAY (自己投稿への時間差自動リプ)
       // ----------------------------------------------------
       try {
-        const delayMinutes = account.normalPostReplyDelay || 5;
-        const cutoffTime = new Date(Date.now() - delayMinutes * 60 * 1000);
-
-        const pendingReplies = await prisma.postLog.findMany({
-          where: {
-            xAccountId: account.id,
-            postType: 'NORMAL_POST',
-            status: 'SUCCESS',
-            replyPosted: false,
-            replyContent: { not: null },
-            createdAt: { lt: cutoffTime }
-          }
-        });
-
         for (const log of pendingReplies) {
           if (log.newPostId && log.replyContent) {
             try {
@@ -153,7 +191,8 @@ export async function GET(req: Request) {
                     postType: { in: ['BUZZ_NOTIFICATION', 'BUZZ_AUTO_REPLY'] },
                     originalPostId: tweet.id,
                     status: { in: ['SUCCESS', 'SENT'] }
-                  }
+                  },
+                  select: { id: true }
                 });
 
                 if (alreadyHandled) continue;

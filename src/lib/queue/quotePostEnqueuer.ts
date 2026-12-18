@@ -115,6 +115,7 @@ export async function enqueueQuotePost(
           xAccountId,
           isActive: true,
         },
+        select: { content: true },
       });
 
       if (activeComments && activeComments.length > 0) {
@@ -271,13 +272,14 @@ export async function enqueueQuotePost(
     pastLogs.map((l) => l.originalPostId).filter((id): id is string => Boolean(id))
   );
 
-  // Also filter against pending jobs currently in queue
+  // Also filter against pending jobs currently in queue (select payload only)
   const pendingJobs = await prisma.postJob.findMany({
     where: {
       xAccountId,
       jobType: JobType.QUOTE_POST,
       status: { in: [JobStatus.PENDING, JobStatus.PROCESSING] },
     },
+    select: { payload: true },
   });
 
   pendingJobs.forEach((j) => {
@@ -576,6 +578,7 @@ export async function resolveQuoteTargetAtRuntime(
       status: { in: [JobStatus.PENDING, JobStatus.PROCESSING] },
       id: { not: options.jobId },
     },
+    select: { payload: true },
   });
 
   pendingJobs.forEach((j) => {

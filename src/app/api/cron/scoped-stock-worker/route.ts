@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isScopedStockDispatchEnabled } from '@/lib/safetySwitch';
 import { executeScopedSingleNormalJob } from '@/lib/queue/scopedStockTestExecutor';
 import { prisma } from '@/lib/prisma';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -21,26 +22,9 @@ export async function POST(req: Request) {
 }
 
 export async function handleScopedStockCron(req: Request) {
-  const cronSecret = process.env.CRON_SECRET || 'x-driver-cron-secret-key-2026';
-  const authHeader = req.headers.get('authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
-
-  // 1. Authorization header validation
-  let isAuthorized = bearerToken === cronSecret;
-  if (!isAuthorized && process.env.NODE_ENV !== 'production') {
-    const { searchParams } = new URL(req.url);
-    const queryKey = searchParams.get('key');
-    if (queryKey === cronSecret) {
-      isAuthorized = true;
-    }
-  }
-
-  if (!isAuthorized) {
-    return NextResponse.json(
-      { error: 'Unauthorized: Valid Authorization header required' },
-      { status: 401 }
-    );
-  }
+  // 1. Authorization header validation (fail-closed)
+  const authError = verifyCronRequest(req, 'X-Driver Scoped-Stock Cron');
+  if (authError) return authError;
 
   // 2. Kill switch check: fail-closed if X_SCOPED_STOCK_DISPATCH_ENABLED !== "true"
   if (!isScopedStockDispatchEnabled()) {

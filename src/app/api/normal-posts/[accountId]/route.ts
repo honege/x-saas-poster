@@ -19,6 +19,7 @@ export async function GET(
 
     const account = await prisma.xAccount.findFirst({
       where: { id: accountId, userId },
+      select: { id: true },
     });
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
@@ -50,6 +51,7 @@ export async function POST(
 
     const account = await prisma.xAccount.findFirst({
       where: { id: accountId, userId },
+      select: { id: true },
     });
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
@@ -115,6 +117,7 @@ export async function DELETE(
 
     const account = await prisma.xAccount.findFirst({
       where: { id: accountId, userId },
+      select: { id: true },
     });
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });

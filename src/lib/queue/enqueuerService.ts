@@ -33,21 +33,29 @@ export async function enqueueNormalPost(
 ): Promise<EnqueueResult> {
   const { xAccountId, scheduledAt, category = "NORMAL", order = "RANDOM" } = options;
 
-  // 1. Check account exists and active
+  // 1. Check account exists (minimal column select to reduce DB egress)
   const account = await prisma.xAccount.findUnique({
     where: { id: xAccountId },
+    select: { id: true },
   });
 
   if (!account) {
     return { success: false, skippedReason: "ACCOUNT_NOT_FOUND" };
   }
 
-  // 2. Fetch unposted stock candidates
+  // 2. Fetch unposted stock candidates (only required fields)
   // Filter by category if category field exists or using tags/defaults
   const unpostedStocks = await prisma.normalPostStock.findMany({
     where: {
       xAccountId,
       isPosted: false,
+    },
+    select: {
+      id: true,
+      content: true,
+      mediaUrls: true,
+      replyContent: true,
+      replyMediaUrls: true,
     },
     orderBy: [
       { createdAt: "asc" },
@@ -59,12 +67,15 @@ export async function enqueueNormalPost(
     return { success: false, skippedReason: "NO_UNPOSTED_STOCK_AVAILABLE" };
   }
 
-  // 3. Prevent duplicate reservation: Check if active PENDING/PROCESSING job already references any candidate
-  // or is scheduled within 5 minutes of this slot
+  // 3. Prevent duplicate reservation: fetch only sourceStockId (exclude heavy payload JSON)
   const existingJobs = await prisma.postJob.findMany({
     where: {
       xAccountId,
       status: { in: [JobStatus.PENDING, JobStatus.PROCESSING] },
+      sourceStockId: { not: null },
+    },
+    select: {
+      sourceStockId: true,
     },
   });
 

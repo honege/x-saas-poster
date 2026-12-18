@@ -10,15 +10,7 @@
     },
     {
       "path": "/api/cron/auto-reply",
-      "schedule": "* * * * *"
-    },
-    {
-      "path": "/api/cron/scoped-stock-worker",
-      "schedule": "* * * * *"
-    },
-    {
-      "path": "/api/cron/scoped-quote-worker",
-      "schedule": "* * * * *"
+      "schedule": "*/5 * * * *"
     }
   ]
 }

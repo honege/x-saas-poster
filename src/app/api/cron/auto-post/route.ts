@@ -1,19 +1,11 @@
 import { NextResponse } from 'next/server';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const key = searchParams.get('key');
-  const cronSecret = process.env.CRON_SECRET;
-
-  const isAuthorized =
-    key === 'x-driver-cron-secret-key-2026' ||
-    (cronSecret && (key === cronSecret || req.headers.get('authorization') === `Bearer ${cronSecret}`));
-
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const authError = verifyCronRequest(req, 'X-Driver Auto-Post Cron');
+  if (authError) return authError;
 
   // Guard: Double execution prevention.
   // Legacy auto-post is unified under PostJob Queue Worker (/api/cron/worker).

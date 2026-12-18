@@ -166,6 +166,7 @@ export async function coordinateDailySchedule(
         ],
         status: { in: [JobStatus.PENDING, JobStatus.PROCESSING, JobStatus.COMPLETED] },
       },
+      select: { id: true },
     });
 
     if (existingJob) {
@@ -337,6 +338,12 @@ export async function coordinateAllActiveAccounts(
     where: {
       isActive: true,
       normalPostEnabled: true,
+    },
+    select: {
+      id: true,
+      scheduleSlots: true,
+      replyTemplate: true,
+      normalPostFluctuation: true,
     },
   });
 

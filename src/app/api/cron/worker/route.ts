@@ -4,6 +4,7 @@ import { isXDispatchEnabled, isScopedStockDispatchEnabled } from '@/lib/safetySw
 import { executeScopedSingleNormalJob } from '@/lib/queue/scopedStockTestExecutor';
 import { coordinateDailySchedule } from '@/lib/queue/scheduleCoordinator';
 import { prisma } from '@/lib/prisma';
+import { verifyCronRequest } from '@/lib/cronAuth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // Up to 60 seconds
@@ -18,25 +19,8 @@ export async function POST(req: Request) {
 
 async function handleWorkerCron(req: Request) {
   const { searchParams } = new URL(req.url);
-  const cronSecret = process.env.CRON_SECRET || 'x-driver-cron-secret-key-2026';
-  const authHeader = req.headers.get('authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
-
-  // Header-based authentication (secure, no URL logging)
-  let isAuthorized = bearerToken === cronSecret;
-
-  // Development/Test fallback with warning for query key
-  if (!isAuthorized && process.env.NODE_ENV !== 'production') {
-    const queryKey = searchParams.get('key');
-    if (queryKey === cronSecret || queryKey === 'x-driver-cron-secret-key-2026') {
-      isAuthorized = true;
-      console.warn('[SECURITY] CRON invoked with query param ?key=. Use Authorization: Bearer header instead.');
-    }
-  }
-
-  if (!isAuthorized) {
-    return NextResponse.json({ error: 'Unauthorized: Valid Authorization header required' }, { status: 401 });
-  }
+  const authError = verifyCronRequest(req, 'X-Driver Worker Cron');
+  if (authError) return authError;
 
   // Safety Kill Switch Check: Fail Closed
   if (!isXDispatchEnabled()) {
@@ -104,38 +88,47 @@ async function handleWorkerCron(req: Request) {
       timeLimitMs: 45000,
     });
 
-    // Background catch-up: Ensure active ON accounts have upcoming schedule jobs
+    // Background catch-up: Ensure active ON accounts with available stock/targets have upcoming schedule jobs.
+    // Throttled to 15-minute boundaries (unless forceCatchup=1) to prevent redundant per-minute DB full scans
+    // when an account is temporarily out of stock, while preserving daily schedule & slot timing specs.
     try {
       const now = new Date();
-      const accountsNeedingJobs = await prisma.xAccount.findMany({
-        where: {
-          isActive: true,
-          normalPostEnabled: true,
-          postJobs: {
-            none: {
-              status: 'PENDING',
-              scheduledAt: { gte: now },
+      const forceCatchup = searchParams.get('forceCatchup') === '1';
+      if (forceCatchup || now.getUTCMinutes() % 15 === 0) {
+        const accountsNeedingJobs = await prisma.xAccount.findMany({
+          where: {
+            isActive: true,
+            normalPostEnabled: true,
+            postJobs: {
+              none: {
+                status: 'PENDING',
+                scheduledAt: { gte: now },
+              },
             },
+            OR: [
+              { normalPostStocks: { some: { isPosted: false } } },
+              { targetAccounts: { some: { isActive: true } } },
+            ],
           },
-        },
-        select: { id: true },
-      });
+          select: { id: true },
+        });
 
-      if (accountsNeedingJobs.length > 0) {
-        const todayJst = now.toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
-        const tomorrowJst = new Date(now.getTime() + 24 * 60 * 60 * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
+        if (accountsNeedingJobs.length > 0) {
+          const todayJst = now.toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
+          const tomorrowJst = new Date(now.getTime() + 24 * 60 * 60 * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
 
-        for (const acc of accountsNeedingJobs) {
-          await coordinateDailySchedule({
-            xAccountId: acc.id,
-            jstDateStringYmd: todayJst,
-            now,
-          }).catch(() => {});
-          await coordinateDailySchedule({
-            xAccountId: acc.id,
-            jstDateStringYmd: tomorrowJst,
-            now,
-          }).catch(() => {});
+          for (const acc of accountsNeedingJobs) {
+            await coordinateDailySchedule({
+              xAccountId: acc.id,
+              jstDateStringYmd: todayJst,
+              now,
+            }).catch(() => {});
+            await coordinateDailySchedule({
+              xAccountId: acc.id,
+              jstDateStringYmd: tomorrowJst,
+              now,
+            }).catch(() => {});
+          }
         }
       }
     } catch (catchUpErr) {
