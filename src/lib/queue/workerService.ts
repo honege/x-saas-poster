@@ -1,7 +1,14 @@
 import { PrismaClient, JobStatus, JobType, PostJob } from "@prisma/client";
 import { TwitterApi } from "twitter-api-v2";
 import { prisma as defaultPrisma } from "../prisma";
-import { claimDueJobs, markJobCompleted, markJobFailed, releaseJobForRetry, releaseStaleJobs } from "./jobQueueService";
+import {
+  checkDueOrStaleJobs,
+  claimDueJobs,
+  markJobCompleted,
+  markJobFailed,
+  releaseJobForRetry,
+  releaseStaleJobs,
+} from "./jobQueueService";
 import { JobPayloadSnapshot, isBuzzMeasurementJob } from "./types";
 import { PostTestTweetResult } from "../twitter";
 import { decryptSecret } from "../crypto";
@@ -297,22 +304,70 @@ export async function runJobWorkerCycle(
     return result;
   }
 
-  // Step 1: Stale processing recovery
-  try {
-    const staleMinutes = options.staleRecoveryMinutes ?? 10;
-    result.staleRecoveredCount = await releaseStaleJobs(staleMinutes, now, prisma);
-  } catch (err) {
-    console.error(`[Worker ${workerId}] Stale recovery failed:`, err);
+  // Step 0: O(1) indexed fast-exit check (avoids transactions/updates/account scans when idle)
+  const staleMinutes = options.staleRecoveryMinutes ?? 10;
+  let precheck = { hasDuePending: true, hasStaleProcessing: true };
+  if (typeof (prisma as any)?.postJob?.findFirst === "function") {
+    try {
+      precheck = await checkDueOrStaleJobs(staleMinutes, now, prisma);
+    } catch {
+      precheck = { hasDuePending: true, hasStaleProcessing: true };
+    }
   }
 
-  // Step 2: Atomic claim due jobs
-  let claimedJobs: PostJob[] = [];
-  try {
-    claimedJobs = await claimDueJobs(maxJobs, workerId, now, prisma);
-  } catch (err) {
-    console.error(`[Worker ${workerId}] Claim due jobs failed:`, err);
+  if (!precheck.hasDuePending && !precheck.hasStaleProcessing) {
     result.elapsedMs = Date.now() - startTime;
     return result;
+  }
+
+  // Step 1: Stale processing recovery (only if stale PROCESSING job actually exists)
+  if (precheck.hasStaleProcessing) {
+    try {
+      result.staleRecoveredCount = await releaseStaleJobs(staleMinutes, now, prisma);
+    } catch (err) {
+      console.error(`[Worker ${workerId}] Stale recovery failed:`, err);
+    }
+  }
+
+  // Step 2: Atomic claim due jobs (only if due PENDING exists or stale job was just released)
+  let claimedJobs: PostJob[] = [];
+  if (precheck.hasDuePending || result.staleRecoveredCount > 0) {
+    try {
+      claimedJobs = await claimDueJobs(maxJobs, workerId, now, prisma);
+    } catch (err) {
+      console.error(`[Worker ${workerId}] Claim due jobs failed:`, err);
+      result.elapsedMs = Date.now() - startTime;
+      return result;
+    }
+  }
+
+  if (claimedJobs.length === 0) {
+    result.elapsedMs = Date.now() - startTime;
+    return result;
+  }
+
+  // Batch-prefetch only the distinct XAccounts required for the claimed jobs (eliminates N+1 findUnique)
+  const prefetchedAccounts = new Map<string, any>();
+  const distinctAccountIds = Array.from(new Set(claimedJobs.map((j) => j.xAccountId)));
+  if (distinctAccountIds.length > 0 && typeof (prisma as any)?.xAccount?.findMany === "function") {
+    try {
+      const rows = await prisma.xAccount.findMany({
+        where: { id: { in: distinctAccountIds } },
+        include: {
+          user: {
+            select: {
+              globalTwitterApisApiKey: true,
+              globalTwitterApiIoApiKey: true,
+            },
+          },
+        },
+      });
+      for (const acc of rows) {
+        prefetchedAccounts.set(acc.id, acc);
+      }
+    } catch {
+      // Fallback to per-job findUnique in partial test mocks
+    }
   }
 
   // Step 3: Process each claimed job with execution timeout guard
@@ -385,18 +440,20 @@ export async function runJobWorkerCycle(
         continue;
       }
 
-      // 3.1 Fetch account credentials (including user-level global external API keys for fallback)
-      const account = await prisma.xAccount.findUnique({
-        where: { id: job.xAccountId },
-        include: {
-          user: {
-            select: {
-              globalTwitterApisApiKey: true,
-              globalTwitterApiIoApiKey: true,
+      // 3.1 Use batch-prefetched account credentials (with findUnique fallback for mock clients)
+      const account =
+        prefetchedAccounts.get(job.xAccountId) ??
+        (await prisma.xAccount.findUnique({
+          where: { id: job.xAccountId },
+          include: {
+            user: {
+              select: {
+                globalTwitterApisApiKey: true,
+                globalTwitterApiIoApiKey: true,
+              },
             },
           },
-        },
-      });
+        }));
 
       if (!account) {
         await markJobFailed(job.id, {

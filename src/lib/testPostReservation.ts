@@ -45,39 +45,41 @@ export async function acquireTestPostReservation(params: {
   const scopedKey = `${xAccountId}:${postType}:${trimmedKey}`;
 
   return await prisma.$transaction(async (tx: any) => {
-    // 1. Transaction-level Advisory Lock (64-bit space)
-    // Locked on slotScope (if provided), hashed approvalToken (if provided) and idempotencyKey.
-    // Automatically released upon COMMIT or ROLLBACK.
-    // 100% compatible with PgBouncer transaction pooling mode.
-    if (typeof tx.$queryRaw === 'function') {
+    // 1. MariaDB 10.5+ advisory lock via GET_LOCK(name, 0) (non-blocking)
+    const acquiredLocks: string[] = [];
+    const acquireMariaLock = async (lockName: string): Promise<boolean> => {
+      if (typeof tx.$queryRaw !== 'function') return true;
       try {
-        if (trimmedSlotScope) {
-          const slotLock = await tx.$queryRaw`
-            SELECT pg_try_advisory_xact_lock(hashtext(${xAccountId}), hashtext(${'slot:' + trimmedSlotScope})) as acquired
-          `;
-          if (Array.isArray(slotLock) && slotLock.length > 0 && slotLock[0].acquired === false) {
-            return { acquired: false, reason: 'CONCURRENT_REQUEST' };
-          }
-        }
-
-        if (tokenHash) {
-          const approvalLock = await tx.$queryRaw`
-            SELECT pg_try_advisory_xact_lock(hashtext('approval'), hashtext(${tokenHash})) as acquired
-          `;
-          if (Array.isArray(approvalLock) && approvalLock.length > 0 && approvalLock[0].acquired === false) {
-            return { acquired: false, reason: 'CONCURRENT_REQUEST' };
-          }
-        }
-
-        const idempLock = await tx.$queryRaw`
-          SELECT pg_try_advisory_xact_lock(hashtext(${xAccountId}), hashtext(${postType + ':' + trimmedKey})) as acquired
-        `;
-        if (Array.isArray(idempLock) && idempLock.length > 0 && idempLock[0].acquired === false) {
-          return { acquired: false, reason: 'CONCURRENT_REQUEST' };
-        }
-      } catch (lockErr) {
-        // Fallback in mock or non-PostgreSQL test environments
+        const res = await tx.$queryRaw`SELECT GET_LOCK(${lockName.slice(0, 64)}, 0) AS acquired`;
+        const val = Array.isArray(res) && res.length > 0 ? Number(res[0].acquired) : 1;
+        if (val === 0) return false;
+        acquiredLocks.push(lockName.slice(0, 64));
+        return true;
+      } catch {
+        return true;
       }
+    };
+    const releaseMariaLocks = async () => {
+      if (typeof tx.$queryRaw !== 'function') return;
+      for (const name of acquiredLocks) {
+        try {
+          await tx.$queryRaw`SELECT RELEASE_LOCK(${name})`;
+        } catch {}
+      }
+    };
+
+    try {
+      if (trimmedSlotScope && !(await acquireMariaLock(`xd_tslot:${xAccountId}:${trimmedSlotScope}`))) {
+        return { acquired: false, reason: 'CONCURRENT_REQUEST' };
+      }
+      if (tokenHash && !(await acquireMariaLock(`xd_ttok:${tokenHash}`))) {
+        return { acquired: false, reason: 'CONCURRENT_REQUEST' };
+      }
+      if (!(await acquireMariaLock(`xd_tidemp:${xAccountId}:${postType}:${trimmedKey}`))) {
+        return { acquired: false, reason: 'CONCURRENT_REQUEST' };
+      }
+    } finally {
+      await releaseMariaLocks();
     }
 
     // 2. Query existing PostLog record by test slot scope (Slot-Level Enforcement)

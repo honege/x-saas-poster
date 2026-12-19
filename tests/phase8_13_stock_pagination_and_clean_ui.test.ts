@@ -125,8 +125,8 @@ async function runTests() {
     where: {
       xAccountId: targetAccountId,
       OR: [
-        { content: { contains: searchQuery, mode: 'insensitive' } },
-        { replyContent: { contains: searchQuery, mode: 'insensitive' } },
+        { content: { contains: searchQuery } },
+        { replyContent: { contains: searchQuery } },
       ],
     },
   });

@@ -30,11 +30,50 @@ export async function createPostJob(
 }
 
 /**
+ * Ultra-lightweight indexed O(1) check for whether ANY due PENDING job
+ * or stale PROCESSING job exists right now.
+ * Uses composite indexes PostJob(status, scheduledAt) and PostJob(status, lockedAt).
+ * Allows idle Worker ticks to exit cleanly without transactions or table scans,
+ * remaining O(1) whether the system has 8, 50, or 100+ accounts.
+ */
+export async function checkDueOrStaleJobs(
+  staleThresholdMinutes: number = 10,
+  now: Date = new Date(),
+  prisma: PrismaClient = defaultPrisma
+): Promise<{ hasDuePending: boolean; hasStaleProcessing: boolean }> {
+  const staleCutoff = new Date(now.getTime() - staleThresholdMinutes * 60 * 1000);
+  const [dueRow, staleRow] = await Promise.all([
+    prisma.postJob.findFirst({
+      where: {
+        status: JobStatus.PENDING,
+        scheduledAt: { lte: now },
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      select: { id: true },
+    }),
+    prisma.postJob.findFirst({
+      where: {
+        status: JobStatus.PROCESSING,
+        lockedAt: { lte: staleCutoff },
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  return {
+    hasDuePending: Boolean(dueRow),
+    hasStaleProcessing: Boolean(staleRow),
+  };
+}
+
+/**
  * Atomically claims due jobs that are PENDING and scheduled on or before `now`.
  * Increments attemptCount and updates status to PROCESSING with lockedAt and workerId.
  *
- * Uses PostgreSQL 'FOR UPDATE SKIP LOCKED' via CTE raw query for zero race condition,
- * with a safe transactional fallback if executed in alternative test environments.
+ * MariaDB 10.5+ & 10.11+ safe implementation:
+ * Uses an InnoDB transaction with conditional atomic UPDATE (`WHERE id = ? AND status = 'PENDING'`)
+ * checking `count === 1`, guaranteeing zero double-claim race conditions without relying on
+ * PostgreSQL CTE RETURNING or MariaDB 10.6+ SKIP LOCKED syntax.
  */
 export async function claimDueJobs(
   limit: number,
@@ -46,77 +85,66 @@ export async function claimDueJobs(
     return [];
   }
 
-  try {
-    const claimed = await prisma.$queryRaw<PostJob[]>`
-      WITH due_jobs AS (
-        SELECT "id"
-        FROM "PostJob"
-        WHERE "status" = 'PENDING'::"JobStatus"
-          AND "scheduledAt" <= ${now}
-          AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= ${now})
-          AND "attemptCount" < "maxAttempts"
-        ORDER BY "scheduledAt" ASC
-        LIMIT ${limit}
-        FOR UPDATE SKIP LOCKED
-      )
-      UPDATE "PostJob"
-      SET "status" = 'PROCESSING'::"JobStatus",
-          "lockedAt" = ${now},
-          "workerId" = ${workerId},
-          "attemptCount" = "attemptCount" + 1,
-          "updatedAt" = ${now}
-      FROM due_jobs
-      WHERE "PostJob"."id" = due_jobs."id"
-      RETURNING "PostJob".*;
-    `;
+  return await prisma.$transaction(async (tx) => {
+    const candidates = await tx.postJob.findMany({
+      where: {
+        status: JobStatus.PENDING,
+        scheduledAt: { lte: now },
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      select: {
+        id: true,
+        attemptCount: true,
+        maxAttempts: true,
+      },
+      orderBy: { scheduledAt: "asc" },
+      take: limit * 2, // fetch slight buffer in case concurrent worker claimed one
+    });
 
-    return claimed;
-  } catch (error) {
-    // Transactional fallback for testing / non-PostgreSQL CTE environments
-    return await prisma.$transaction(async (tx) => {
-      const candidates = await tx.postJob.findMany({
-        where: {
-          status: JobStatus.PENDING,
-          scheduledAt: { lte: now },
-          OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-        },
-        orderBy: { scheduledAt: "asc" },
-        take: limit,
-      });
+    if (candidates.length === 0) {
+      return [];
+    }
 
-      const claimedJobs: PostJob[] = [];
+    const claimedIds: string[] = [];
 
-      for (const candidate of candidates) {
-        if (candidate.attemptCount >= candidate.maxAttempts) {
-          continue;
-        }
-
-        const updateResult = await tx.postJob.updateMany({
-          where: {
-            id: candidate.id,
-            status: JobStatus.PENDING,
-          },
-          data: {
-            status: JobStatus.PROCESSING,
-            lockedAt: now,
-            workerId: workerId,
-            attemptCount: { increment: 1 },
-          },
-        });
-
-        if (updateResult.count === 1) {
-          const refreshed = await tx.postJob.findUnique({
-            where: { id: candidate.id },
-          });
-          if (refreshed) {
-            claimedJobs.push(refreshed);
-          }
-        }
+    for (const candidate of candidates) {
+      if (claimedIds.length >= limit) break;
+      if (candidate.attemptCount >= candidate.maxAttempts) {
+        continue;
       }
 
-      return claimedJobs;
+      const updateResult = await tx.postJob.updateMany({
+        where: {
+          id: candidate.id,
+          status: JobStatus.PENDING,
+          attemptCount: candidate.attemptCount,
+        },
+        data: {
+          status: JobStatus.PROCESSING,
+          lockedAt: now,
+          workerId: workerId,
+          attemptCount: { increment: 1 },
+          updatedAt: now,
+        },
+      });
+
+      if (updateResult.count === 1) {
+        claimedIds.push(candidate.id);
+      }
+    }
+
+    if (claimedIds.length === 0) {
+      return [];
+    }
+
+    // Batch-fetch all claimed PostJobs in 1 query (eliminates N+1 findUnique)
+    const claimedJobs = await tx.postJob.findMany({
+      where: { id: { in: claimedIds } },
+      orderBy: { scheduledAt: "asc" },
     });
-  }
+
+    return claimedJobs;
+  });
 }
 
 /**

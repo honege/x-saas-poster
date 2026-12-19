@@ -41,7 +41,7 @@ async function main() {
   const existingTarget = await prisma.targetAccount.findFirst({
     where: {
       xAccountId: account.id,
-      handle: { equals: PHASE7_REGISTRATION_PARAMS.targetHandle, mode: 'insensitive' },
+      handle: { equals: PHASE7_REGISTRATION_PARAMS.targetHandle },
     },
   });
 

@@ -329,32 +329,41 @@ export async function acquireScopedStockReservation(params: {
   const { prisma, xAccountId, stockId, jobId, slotScope, tokenHash } = params;
 
   return await prisma.$transaction(async (tx: any) => {
-    // 1. Transaction-level advisory lock on slotScope and tokenHash
-    if (typeof tx.$queryRaw === "function") {
+    // 1. MariaDB 10.5+ advisory lock via GET_LOCK(name, 0) (non-blocking)
+    const acquiredLocks: string[] = [];
+    const acquireMariaLock = async (lockName: string): Promise<boolean> => {
+      if (typeof tx.$queryRaw !== "function") return true;
       try {
-        const slotLock = await tx.$queryRaw`
-          SELECT pg_try_advisory_xact_lock(hashtext(${xAccountId}), hashtext(${'slot:' + slotScope})) as acquired
-        `;
-        if (Array.isArray(slotLock) && slotLock.length > 0 && slotLock[0].acquired === false) {
-          return { acquired: false, reason: "CONCURRENT_REQUEST" };
-        }
-
-        const tokenLock = await tx.$queryRaw`
-          SELECT pg_try_advisory_xact_lock(hashtext('scoped_approval'), hashtext(${tokenHash})) as acquired
-        `;
-        if (Array.isArray(tokenLock) && tokenLock.length > 0 && tokenLock[0].acquired === false) {
-          return { acquired: false, reason: "CONCURRENT_REQUEST" };
-        }
-
-        const jobLock = await tx.$queryRaw`
-          SELECT pg_try_advisory_xact_lock(hashtext(${xAccountId}), hashtext(${'job:' + jobId})) as acquired
-        `;
-        if (Array.isArray(jobLock) && jobLock.length > 0 && jobLock[0].acquired === false) {
-          return { acquired: false, reason: "CONCURRENT_REQUEST" };
-        }
-      } catch (e) {
-        // Fallback for mock environments
+        const res = await tx.$queryRaw`SELECT GET_LOCK(${lockName.slice(0, 64)}, 0) AS acquired`;
+        const val = Array.isArray(res) && res.length > 0 ? Number(res[0].acquired) : 1;
+        if (val === 0) return false;
+        acquiredLocks.push(lockName.slice(0, 64));
+        return true;
+      } catch {
+        return true; // Mock environment fallback
       }
+    };
+    const releaseMariaLocks = async () => {
+      if (typeof tx.$queryRaw !== "function") return;
+      for (const name of acquiredLocks) {
+        try {
+          await tx.$queryRaw`SELECT RELEASE_LOCK(${name})`;
+        } catch {}
+      }
+    };
+
+    try {
+      if (!(await acquireMariaLock(`xd_slot:${xAccountId}:${slotScope}`))) {
+        return { acquired: false, reason: "CONCURRENT_REQUEST" };
+      }
+      if (!(await acquireMariaLock(`xd_tok:${tokenHash}`))) {
+        return { acquired: false, reason: "CONCURRENT_REQUEST" };
+      }
+      if (!(await acquireMariaLock(`xd_job:${xAccountId}:${jobId}`))) {
+        return { acquired: false, reason: "CONCURRENT_REQUEST" };
+      }
+    } finally {
+      await releaseMariaLocks();
     }
 
     // 2. Slot-level check (guarantees maximum 1 execution in this slot scope)

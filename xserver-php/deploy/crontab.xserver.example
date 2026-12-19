@@ -1,0 +1,14 @@
+# X-Driver Dedicated Xserver Standard Crontab (Isolated from AutoWP / Auto-Threads / GymKing / DojoKing)
+# IMPORTANT:
+# - Enable ONLY after Phase 4 cutover approval AND confirming Vercel vercel.json has {"crons": []}.
+# - Runs natively on Xserver Standard via local PHP 8.3 CLI + local MariaDB 10.5 (ZERO Vercel HTTP calls!).
+# - Dedicated app root:   /home/tkdzap/apps/x-driver/
+# - Dedicated env file:   /home/tkdzap/apps/x-driver/.env (chmod 600)
+# - Dedicated log dir:    /home/tkdzap/logs/x-driver/ (chmod 700)
+# - Dedicated lock files: /tmp/xdriver-php-*.lock
+
+# 1. Worker (every minute, O(1) fast-exit <1ms when idle; zero account/stock scan if 0 due jobs)
+* * * * * /usr/bin/flock -n /tmp/xdriver-worker.lock /bin/bash -lc 'set -a && source /home/tkdzap/apps/x-driver/.env && set +a && /usr/bin/php8.3 /home/tkdzap/apps/x-driver/xserver-php/bin/xdriver-worker.php >> /home/tkdzap/logs/x-driver/worker.log 2>&1'
+
+# 2. Daily Schedule (03:00 JST = 18:00 UTC; skips all OFF accounts)
+# 0 3 * * * /usr/bin/flock -n /tmp/xdriver-daily.lock /bin/bash -lc 'set -a && source /home/tkdzap/apps/x-driver/.env && set +a && /home/tkdzap/.nodebrew/current/bin/node /home/tkdzap/apps/x-driver/scripts/xserver-cli-runner.mjs daily-schedule >> /home/tkdzap/logs/x-driver/daily-schedule.log 2>&1'

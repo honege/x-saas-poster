@@ -85,96 +85,92 @@ export async function GET(
 
     const cleanHandle = account.handle.replace(/^@/, '');
 
-    // Correlate with PostJob and NormalPostStock to enrich with text and media
-    const items = await Promise.all(
-      candidateLogs.map(async (log) => {
-        const postId = log.newPostId || '';
-        const isNumeric = /^\d+$/.test(postId);
-        if (!isNumeric) {
-          return null; // Skip any malformed or non-X mock IDs
-        }
+    // Phase 3 Batch Enrichment (eliminates N+1 per-item PostJob & NormalPostStock queries)
+    const numericLogs = candidateLogs.filter((log) => /^\d+$/.test(log.newPostId || ''));
+    const postIds = numericLogs.map((log) => log.newPostId!).filter(Boolean);
 
-        // Try lookup job by publishedTweetId first
-        let job = await prisma.postJob.findFirst({
-          where: {
-            xAccountId: accountId,
-            publishedTweetId: postId,
-          },
-          select: {
-            id: true,
-            payload: true,
-            sourceStockId: true,
-            publishedAt: true,
-          },
-        });
-
-        // Fallback: lookup job by publishedAt close to log createdAt
-        if (!job) {
-          job = await prisma.postJob.findFirst({
+    const matchedJobs =
+      postIds.length > 0
+        ? await prisma.postJob.findMany({
             where: {
               xAccountId: accountId,
-              publishedAt: {
-                gte: new Date(log.createdAt.getTime() - 15 * 60 * 1000),
-                lte: new Date(log.createdAt.getTime() + 15 * 60 * 1000),
-              },
+              publishedTweetId: { in: postIds },
             },
             select: {
               id: true,
+              publishedTweetId: true,
               payload: true,
               sourceStockId: true,
               publishedAt: true,
             },
-          });
-        }
+          })
+        : [];
 
-        let content = (job?.payload as any)?.content;
-        let rawMediaUrls = (job?.payload as any)?.mediaUrls;
+    const jobByTweetId = new Map<string, (typeof matchedJobs)[number]>();
+    for (const j of matchedJobs) {
+      if (j.publishedTweetId && !jobByTweetId.has(j.publishedTweetId)) {
+        jobByTweetId.set(j.publishedTweetId, j);
+      }
+    }
 
-        // If content missing, check source NormalPostStock
-        if (!content && job?.sourceStockId) {
-          const stock = await prisma.normalPostStock.findUnique({
-            where: { id: job.sourceStockId },
-            select: { content: true, mediaUrls: true },
-          });
-          if (stock) {
-            content = stock.content;
-            if (!rawMediaUrls) rawMediaUrls = stock.mediaUrls;
-          }
-        }
-
-        // Check replyContent in log as fallback
-        if (!content && log.replyContent && !log.replyContent.startsWith('slot:')) {
-          content = log.replyContent;
-        }
-
-        // Format mediaUrls
-        let mediaUrls: string[] = [];
-        if (Array.isArray(rawMediaUrls)) {
-          mediaUrls = rawMediaUrls.filter((u): u is string => typeof u === 'string' && u.length > 0);
-        } else if (typeof rawMediaUrls === 'string' && rawMediaUrls.trim().length > 0) {
-          mediaUrls = rawMediaUrls.split(',').map((u) => u.trim()).filter(Boolean);
-        }
-
-        const metrics = extractStoredPostMetrics(job?.payload);
-
-        return {
-          id: log.id,
-          postId,
-          postUrl: `https://x.com/${cleanHandle}/status/${postId}`,
-          postedAt: log.createdAt.toISOString(),
-          content: content || (log.postType === 'NORMAL_POST' ? '【投稿本文】' : '【引用ポスト】'),
-          mediaUrls,
-          postType: log.postType,
-          targetHandle: log.targetHandle,
-          originalPostId: log.originalPostId,
-          status: 'SUCCESS',
-          metrics,
-        };
-      })
+    const stockIdsNeeded = Array.from(
+      new Set(
+        matchedJobs
+          .filter((j) => !(j.payload as any)?.content && j.sourceStockId)
+          .map((j) => j.sourceStockId!)
+      )
     );
+    const matchedStocks =
+      stockIdsNeeded.length > 0
+        ? await prisma.normalPostStock.findMany({
+            where: { id: { in: stockIdsNeeded } },
+            select: { id: true, content: true, mediaUrls: true },
+          })
+        : [];
+    const stockById = new Map(matchedStocks.map((s) => [s.id, s]));
 
-    // Filter out any skipped nulls
-    const validItems = items.filter((item): item is NonNullable<typeof item> => item !== null);
+    const validItems = numericLogs.map((log) => {
+      const postId = log.newPostId || '';
+      const job = jobByTweetId.get(postId) ?? null;
+
+      let content = (job?.payload as any)?.content;
+      let rawMediaUrls = (job?.payload as any)?.mediaUrls;
+
+      if (!content && job?.sourceStockId) {
+        const stock = stockById.get(job.sourceStockId);
+        if (stock) {
+          content = stock.content;
+          if (!rawMediaUrls) rawMediaUrls = stock.mediaUrls;
+        }
+      }
+
+      if (!content && log.replyContent && !log.replyContent.startsWith('slot:')) {
+        content = log.replyContent;
+      }
+
+      let mediaUrls: string[] = [];
+      if (Array.isArray(rawMediaUrls)) {
+        mediaUrls = rawMediaUrls.filter((u): u is string => typeof u === 'string' && u.length > 0);
+      } else if (typeof rawMediaUrls === 'string' && rawMediaUrls.trim().length > 0) {
+        mediaUrls = rawMediaUrls.split(',').map((u) => u.trim()).filter(Boolean);
+      }
+
+      const metrics = extractStoredPostMetrics(job?.payload);
+
+      return {
+        id: log.id,
+        postId,
+        postUrl: `https://x.com/${cleanHandle}/status/${postId}`,
+        postedAt: log.createdAt.toISOString(),
+        content: content || (log.postType === 'NORMAL_POST' ? '【投稿本文】' : '【引用ポスト】'),
+        mediaUrls,
+        postType: log.postType,
+        targetHandle: log.targetHandle,
+        originalPostId: log.originalPostId,
+        status: 'SUCCESS',
+        metrics,
+      };
+    });
 
     return NextResponse.json({
       success: true,

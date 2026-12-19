@@ -226,7 +226,7 @@ export async function enqueueScopedSingleStockJob(
 }
 
 /**
- * Atomically claims ONLY the single specified PostJob using PostgreSQL 'FOR UPDATE SKIP LOCKED'.
+ * Atomically claims ONLY the single specified PostJob (MariaDB 10.5+ compatible).
  * Requires status = 'PENDING', attemptCount = 0, maxAttempts = 1, and scheduledAt <= now.
  * Never claims any other account's job or any other job ID.
  */
@@ -243,67 +243,35 @@ export async function claimScopedSingleJob(
   const { jobId, xAccountId, sourceStockId, workerId, now = new Date() } = params;
   const minScheduledAt = new Date(now.getTime() - 10 * 60 * 1000);
 
-  try {
-    const rawJob = await prisma.postJob.findUnique({ where: { id: jobId } });
-    const claimed = await prisma.$queryRaw<PostJob[]>`
-      WITH target_job AS (
-        SELECT "id"
-        FROM "PostJob"
-        WHERE "id" = ${jobId}
-          AND "xAccountId" = ${xAccountId}
-          AND "sourceStockId" = ${sourceStockId}
-          AND "jobType" = 'NORMAL_POST'::"JobType"
-          AND "status" = 'PENDING'::"JobStatus"
-          AND "scheduledAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')
-          AND "scheduledAt" >= (${minScheduledAt}::timestamptz AT TIME ZONE 'UTC')
-          AND "attemptCount" = 0
-          AND "maxAttempts" = 1
-        LIMIT 1
-        FOR UPDATE SKIP LOCKED
-      )
-      UPDATE "PostJob"
-      SET "status" = 'PROCESSING'::"JobStatus",
-          "lockedAt" = ${now},
-          "workerId" = ${workerId},
-          "attemptCount" = 1,
-          "updatedAt" = ${now}
-      FROM target_job
-      WHERE "PostJob"."id" = target_job."id"
-      RETURNING "PostJob".*;
-    `;
-
-    return claimed.length > 0 ? claimed[0] : null;
-  } catch (error) {
-    // Transactional fallback for unit test mocks
-    return await prisma.$transaction(async (tx) => {
-      const updateResult = await tx.postJob.updateMany({
-        where: {
-          id: jobId,
-          xAccountId,
-          sourceStockId,
-          jobType: JobType.NORMAL_POST,
-          status: JobStatus.PENDING,
-          scheduledAt: { lte: now, gte: minScheduledAt },
-          attemptCount: 0,
-          maxAttempts: 1,
-        },
-        data: {
-          status: JobStatus.PROCESSING,
-          lockedAt: now,
-          workerId,
-          attemptCount: 1,
-        },
-      });
-
-      if (updateResult.count !== 1) {
-        return null;
-      }
-
-      return await tx.postJob.findUnique({
-        where: { id: jobId },
-      });
+  return await prisma.$transaction(async (tx) => {
+    const updateResult = await tx.postJob.updateMany({
+      where: {
+        id: jobId,
+        xAccountId,
+        sourceStockId,
+        jobType: JobType.NORMAL_POST,
+        status: JobStatus.PENDING,
+        scheduledAt: { lte: now, gte: minScheduledAt },
+        attemptCount: 0,
+        maxAttempts: 1,
+      },
+      data: {
+        status: JobStatus.PROCESSING,
+        lockedAt: now,
+        workerId,
+        attemptCount: 1,
+        updatedAt: now,
+      },
     });
-  }
+
+    if (updateResult.count !== 1) {
+      return null;
+    }
+
+    return await tx.postJob.findUnique({
+      where: { id: jobId },
+    });
+  });
 }
 
 /**

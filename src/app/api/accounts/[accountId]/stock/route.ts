@@ -50,9 +50,10 @@ export async function GET(
     }
 
     if (query) {
+      // MariaDB utf8mb4_unicode_ci is natively case-insensitive (no PostgreSQL mode: 'insensitive')
       whereClause.OR = [
-        { content: { contains: query, mode: 'insensitive' } },
-        { replyContent: { contains: query, mode: 'insensitive' } },
+        { content: { contains: query } },
+        { replyContent: { contains: query } },
       ];
     }
 
@@ -62,20 +63,34 @@ export async function GET(
         ? [{ createdAt: 'asc' }, { id: 'asc' }]
         : [{ createdAt: 'desc' }, { id: 'desc' }];
 
-    // Parallel execution for paginated stocks and counts
-    const [stocks, filteredCount, totalCount, pendingCount] = await Promise.all([
+    // Parallel execution: aggregate counts via 1 groupBy instead of 3 separate COUNT queries
+    const [stocks, groupedCounts, filteredCountOverride] = await Promise.all([
       prisma.normalPostStock.findMany({
         where: whereClause,
         orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.normalPostStock.count({ where: whereClause }),
-      prisma.normalPostStock.count({ where: { xAccountId: account.id } }),
-      prisma.normalPostStock.count({ where: { xAccountId: account.id, isPosted: false } }),
+      prisma.normalPostStock.groupBy({
+        by: ['isPosted'],
+        where: { xAccountId: account.id },
+        _count: { _all: true },
+      }),
+      query ? prisma.normalPostStock.count({ where: whereClause }) : Promise.resolve(null),
     ]);
 
-    const postedCount = totalCount - pendingCount;
+    const pendingCount = groupedCounts.find((g) => g.isPosted === false)?._count._all ?? 0;
+    const postedCount = groupedCounts.find((g) => g.isPosted === true)?._count._all ?? 0;
+    const totalCount = pendingCount + postedCount;
+    const filteredCount =
+      filteredCountOverride !== null
+        ? filteredCountOverride
+        : filter === 'pending'
+          ? pendingCount
+          : filter === 'posted'
+            ? postedCount
+            : totalCount;
+
     const totalPages = Math.max(1, Math.ceil(filteredCount / pageSize));
 
     return NextResponse.json({

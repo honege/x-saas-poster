@@ -24,9 +24,50 @@ export async function GET(req: Request) {
     });
   }
 
-  // Fetch only minimal required columns (excluding large scheduleSlots JSON & unused fields)
+  // Phase 3 O(1) Optimization:
+  // Query pending CSV self-replies AND buzz-enabled account IDs FIRST via composite indexes.
+  // When neither exists (idle state), exit immediately with ZERO XAccount credential reads/decrypts!
+  const [allPendingReplies, buzzEnabledAccountIds] = await Promise.all([
+    prisma.postLog.findMany({
+      where: {
+        postType: 'NORMAL_POST',
+        status: 'SUCCESS',
+        replyPosted: false,
+        replyContent: { not: null },
+      },
+      select: {
+        id: true,
+        xAccountId: true,
+        newPostId: true,
+        replyContent: true,
+        replyMediaUrls: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+    }),
+    prisma.xAccount.findMany({
+      where: {
+        isActive: true,
+        autoReplyEnabled: true,
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  const targetAccountIdSet = new Set<string>([
+    ...allPendingReplies.map((l) => l.xAccountId),
+    ...buzzEnabledAccountIds.map((a) => a.id),
+  ]);
+
+  if (targetAccountIdSet.size === 0) {
+    return NextResponse.json({ success: true, idle: true, results: [] });
+  }
+
+  // Fetch credentials ONLY for accounts that actually have due self-replies or buzz monitoring enabled
   const activeAccounts = await prisma.xAccount.findMany({
     where: {
+      id: { in: Array.from(targetAccountIdSet) },
       isActive: true,
       apiKey: { not: null },
       apiSecret: { not: null },
@@ -51,30 +92,8 @@ export async function GET(req: Request) {
   });
 
   if (activeAccounts.length === 0) {
-    return NextResponse.json({ success: true, results: [] });
+    return NextResponse.json({ success: true, idle: true, results: [] });
   }
-
-  // Batch-fetch pending CSV self-replies across all active accounts in 1 query (instead of N queries/minute)
-  const activeAccountIds = activeAccounts.map((a) => a.id);
-  const allPendingReplies = await prisma.postLog.findMany({
-    where: {
-      xAccountId: { in: activeAccountIds },
-      postType: 'NORMAL_POST',
-      status: 'SUCCESS',
-      replyPosted: false,
-      replyContent: { not: null },
-    },
-    select: {
-      id: true,
-      xAccountId: true,
-      newPostId: true,
-      replyContent: true,
-      replyMediaUrls: true,
-      createdAt: true,
-    },
-    orderBy: { createdAt: 'asc' },
-    take: 50,
-  });
 
   const pendingByAccount = new Map<string, typeof allPendingReplies>();
   for (const log of allPendingReplies) {

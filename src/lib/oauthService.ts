@@ -251,10 +251,10 @@ export async function completeOAuthCallback(params: CompleteOAuthParams): Promis
 
   const db = prismaClient || defaultPrisma;
 
-  // 6. Cross-user registration prevention: Ensure no other user owns this handle
+  // 6. Cross-user registration prevention: Ensure no other user owns this handle (MariaDB utf8mb4_unicode_ci is case-insensitive)
   const existingOtherUser = await db.xAccount.findFirst({
     where: {
-      handle: { equals: canonicalHandle, mode: "insensitive" },
+      handle: { equals: canonicalHandle },
       userId: { not: sessionUserId },
     },
     select: { id: true, userId: true },
@@ -270,7 +270,7 @@ export async function completeOAuthCallback(params: CompleteOAuthParams): Promis
   // 7. Check if account already exists for the CURRENT user (re-connection or key refresh)
   const existingAccount = await db.xAccount.findFirst({
     where: {
-      handle: { equals: canonicalHandle, mode: "insensitive" },
+      handle: { equals: canonicalHandle },
       userId: sessionUserId,
     },
   });

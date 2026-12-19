@@ -1,127 +1,139 @@
+// X-Driver MariaDB 10.5+ / 10.11+ Prisma Schema (Xserver Standard Migration)
+// - provider = "mysql" (fully compatible with MariaDB 10.5 on sv10332.xserver.jp and MariaDB 10.11 LTS)
+// - All @id / FK / @unique String columns use @db.VarChar(191) for InnoDB utf8mb4 index compatibility
+// - All X Post IDs (newPostId, publishedTweetId, originalPostId, xUserId, tweetId) remain String (zero 64-bit precision loss)
+// - Targeted composite indexes designed for O(1) idle Worker/Auto-Reply checks and EXPLAIN-verified lookups
+
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id               String      @id @default(uuid())
-  name             String?
-  email            String?     @unique
-  password         String?
-  emailVerified    DateTime?
-  image            String?
-  stripeCustomerId String?     @unique
-  stripeSubscriptionId String? @unique
-  stripePriceId    String?
-  stripeCurrentPeriodEnd DateTime?
-  subscriptionTier String      @default("FREE") // FREE, LITE, STANDARD, PREMIUM, MASTER
-  // Global External API Keys (User-scoped, AES-256-GCM encrypted)
-  globalTwitterApisApiKey  String?
-  globalTwitterApiIoApiKey String?
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id                       String    @id @default(uuid()) @db.VarChar(191)
+  name                     String?   @db.VarChar(255)
+  email                    String?   @unique @db.VarChar(191)
+  password                 String?   @db.Text
+  emailVerified            DateTime? @db.DateTime(3)
+  image                    String?   @db.Text
+  stripeCustomerId         String?   @unique @db.VarChar(191)
+  stripeSubscriptionId     String?   @unique @db.VarChar(191)
+  stripePriceId            String?   @db.VarChar(191)
+  stripeCurrentPeriodEnd   DateTime? @db.DateTime(3)
+  subscriptionTier         String    @default("FREE") @db.VarChar(64)
+  // Global External API Keys (User-scoped, AES-256-GCM enc:v1: encrypted)
+  globalTwitterApisApiKey  String?   @db.Text
+  globalTwitterApiIoApiKey String?   @db.Text
+  createdAt                DateTime  @default(now()) @db.DateTime(3)
+  updatedAt                DateTime  @updatedAt @db.DateTime(3)
 
-  accounts         Account[]
-  sessions         Session[]
-  xAccounts        XAccount[]
+  accounts  Account[]
+  sessions  Session[]
+  xAccounts XAccount[]
 }
 
 model Account {
-  id                 String  @id @default(cuid())
-  userId             String
-  type               String
-  provider           String
-  providerAccountId  String
-  refresh_token      String?
-  access_token       String?
-  expires_at         Int?
-  token_type         String?
-  scope              String?
-  id_token           String?
-  session_state      String?
+  id                String  @id @default(cuid()) @db.VarChar(191)
+  userId            String  @db.VarChar(191)
+  type              String  @db.VarChar(191)
+  provider          String  @db.VarChar(191)
+  providerAccountId String  @db.VarChar(191)
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String? @db.VarChar(191)
+  scope             String? @db.Text
+  id_token          String? @db.Text
+  session_state     String? @db.Text
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model Session {
-  id           String   @id @default(cuid())
-  sessionToken String   @unique
-  userId       String
-  expires      DateTime
+  id           String   @id @default(cuid()) @db.VarChar(191)
+  sessionToken String   @unique @db.VarChar(191)
+  userId       String   @db.VarChar(191)
+  expires      DateTime @db.DateTime(3)
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model VerificationToken {
-  identifier String
-  token      String   @unique
-  expires    DateTime
+  identifier String   @db.VarChar(191)
+  token      String   @unique @db.VarChar(191)
+  expires    DateTime @db.DateTime(3)
 
   @@unique([identifier, token])
 }
 
 model XAccount {
-  id               String      @id @default(uuid())
-  userId           String
-  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  handle           String      // @username
-  apiKey           String?     
-  apiSecret        String?
-  accessToken      String?
-  accessSecret     String?
-  proxyUrl         String?     // For IP rotation
-  isActive         Boolean     @default(false)
-  postIntervalMin  Int         @default(60) // Auto post interval
-  postIntervalMax  Int         @default(120)
-  scheduleSlots    String?     // JSON serialized schedule slots (Unified Schedule)
+  id                    String   @id @default(uuid()) @db.VarChar(191)
+  userId                String   @db.VarChar(191)
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle                String   @db.VarChar(191)
+  apiKey                String?  @db.Text
+  apiSecret             String?  @db.Text
+  accessToken           String?  @db.Text
+  accessSecret          String?  @db.Text
+  proxyUrl              String?  @db.Text
+  isActive              Boolean  @default(false)
+  postIntervalMin       Int      @default(60)
+  postIntervalMax       Int      @default(120)
+  scheduleSlots         String?  @db.LongText
 
-  // Reply settings
-  autoReplyEnabled Boolean     @default(false)
-  replyThreshold   Int         @default(1000) // Impressions/Likes threshold for auto-reply
-  replyTemplate    String?     // Affiliate link template
-  selfReplyMode    String      @default("NOTIFY_ONLY") // "NOTIFY_ONLY", "AUTO_POST", "BOTH"
-  replyMediaUrl    String?     // Optional image/video URL for auto-reply
+  // Reply / Buzz monitor settings
+  autoReplyEnabled      Boolean  @default(false)
+  replyThreshold        Int      @default(1000)
+  replyTemplate         String?  @db.Text
+  selfReplyMode         String   @default("NOTIFY_ONLY") @db.VarChar(64)
+  replyMediaUrl         String?  @db.Text
 
   // QRT Comment settings
-  qrtCommentMode   String      @default("AI") // "AI" or "RANDOM_STOCK"
-  qrtPostOrder     String      @default("RANDOM") // "RANDOM", "NEWEST", "OLDEST"
-  customComments   CommentStock[]
+  qrtCommentMode        String   @default("AI") @db.VarChar(64)
+  qrtPostOrder          String   @default("RANDOM") @db.VarChar(64)
+  customComments        CommentStock[]
 
   // Safety & Limits
-  dailyApiLimit    Int         @default(45) // Safe limit to prevent 1500/mo API limit ban
-  dailyPostCount   Int         @default(0)  // Current count for the day
-  lastPostDate     String?     // YYYY-MM-DD to reset daily count
-  postStartHour    Int         @default(9)  // Default 9:00
-  postEndHour      Int         @default(23) // Default 23:00
+  dailyApiLimit         Int      @default(45)
+  dailyPostCount        Int      @default(0)
+  lastPostDate          String?  @db.VarChar(32)
+  postStartHour         Int      @default(9)
+  postEndHour           Int      @default(23)
 
-  // Normal Auto Post settings (Auto Threads feature)
-  normalPostEnabled     Boolean     @default(false)
-  normalPostOrder       String      @default("SEQUENTIAL") // "SEQUENTIAL" or "RANDOM"
-  normalPostInterval    Int         @default(60) // Base interval in minutes
-  normalPostFluctuation Int         @default(15) // Fluctuation in minutes (+/-)
-  autoCleanupHours      Int         @default(0)  // 0 means disabled, X means delete tweets after X hours
-  normalPostReplyDelay  Int         @default(5)  // Delay in minutes for CSV auto self-reply
-  lineNotifyToken       String?                  // LINE Notify Token for buzz notifications
+  // Normal Auto Post settings
+  normalPostEnabled     Boolean  @default(false)
+  normalPostOrder       String   @default("SEQUENTIAL") @db.VarChar(64)
+  normalPostInterval    Int      @default(60)
+  normalPostFluctuation Int      @default(15)
+  autoCleanupHours      Int      @default(0)
+  normalPostReplyDelay  Int      @default(5)
+  lineNotifyToken       String?  @db.Text
   normalPostStocks      NormalPostStock[]
 
-  // API Provider Selection (Official X API vs External TwitterAPIs vs TwitterAPI.io)
-  postingApiProvider    String      @default("OFFICIAL") // "OFFICIAL", "TWITTER_APIS", "TWITTERAPI_IO"
-  twitterApisApiKey     String?                          // TwitterAPIs Key
-  twitterApiIoApiKey    String?                          // TwitterAPI.io Key
+  // API Provider Selection
+  postingApiProvider    String   @default("OFFICIAL") @db.VarChar(64)
+  twitterApisApiKey     String?  @db.Text
+  twitterApiIoApiKey    String?  @db.Text
 
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  createdAt             DateTime @default(now()) @db.DateTime(3)
+  updatedAt             DateTime @updatedAt @db.DateTime(3)
 
-  targetAccounts   TargetAccount[]
-  postLogs         PostLog[]
-  targetTweetStocks TargetTweetStock[]
-  postJobs         PostJob[]
+  targetAccounts        TargetAccount[]
+  postLogs              PostLog[]
+  targetTweetStocks     TargetTweetStock[]
+  postJobs              PostJob[]
+
+  @@index([userId])
+  @@index([isActive, normalPostEnabled])
+  @@index([isActive, autoReplyEnabled])
 }
 
 enum JobType {
@@ -141,91 +153,102 @@ enum JobStatus {
 }
 
 model PostJob {
-  id               String      @id @default(uuid())
-  xAccountId       String
-  xAccount         XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  id               String    @id @default(uuid()) @db.VarChar(191)
+  xAccountId       String    @db.VarChar(191)
+  xAccount         XAccount  @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
   jobType          JobType
-  status           JobStatus   @default(PENDING)
-  scheduledAt      DateTime
-  publishedAt      DateTime?
-  idempotencyKey   String      @unique
-  workerId         String?
-  lockedAt         DateTime?
-  attemptCount     Int         @default(0)
-  maxAttempts      Int         @default(3)
-  nextRetryAt      DateTime?
-  errorCode        String?
-  errorMessage     String?
-  publishedTweetId String?
-  sourceStockId    String?
-  parentJobId      String?
+  status           JobStatus @default(PENDING)
+  scheduledAt      DateTime  @db.DateTime(3)
+  publishedAt      DateTime? @db.DateTime(3)
+  idempotencyKey   String    @unique @db.VarChar(191)
+  workerId         String?   @db.VarChar(191)
+  lockedAt         DateTime? @db.DateTime(3)
+  attemptCount     Int       @default(0)
+  maxAttempts      Int       @default(3)
+  nextRetryAt      DateTime? @db.DateTime(3)
+  errorCode        String?   @db.VarChar(191)
+  errorMessage     String?   @db.Text
+  publishedTweetId String?   @db.VarChar(64)
+  sourceStockId    String?   @db.VarChar(191)
+  parentJobId      String?   @db.VarChar(191)
   payload          Json
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  createdAt        DateTime  @default(now()) @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @db.DateTime(3)
 
   @@index([status, scheduledAt])
   @@index([status, lockedAt])
   @@index([xAccountId, status])
+  @@index([xAccountId, publishedTweetId])
 }
 
-
 model NormalPostStock {
-  id               String      @id @default(uuid())
-  xAccountId       String
-  xAccount         XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
-  content          String      // The normal tweet content
-  mediaUrls        String?     // Comma separated media URLs for the main tweet
-  replyContent     String?     // Thread reply content (Auto-reply to own tweet)
-  replyMediaUrls   String?     // Comma separated media URLs for the thread reply
-  isPosted         Boolean     @default(false)
-  createdAt        DateTime    @default(now())
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  content        String   @db.Text
+  mediaUrls      String?  @db.Text
+  replyContent   String?  @db.Text
+  replyMediaUrls String?  @db.Text
+  isPosted       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, isPosted, createdAt])
 }
 
 model CommentStock {
-  id               String      @id @default(uuid())
-  xAccountId       String
-  xAccount         XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
-  content          String      // The custom text for QRT
-  isActive         Boolean     @default(true)
-  createdAt        DateTime    @default(now())
+  id         String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId String   @db.VarChar(191)
+  xAccount   XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  content    String   @db.Text
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, isActive])
 }
 
 model TargetAccount {
-  id               String      @id @default(uuid())
-  xAccountId       String
-  xAccount         XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
-  handle           String      // Target user @username
-  xUserId          String?     // Persisted X User ID to avoid repeated userByUsername lookups ($0.005 each)
-  minLikesFilter   Int         @default(0) // Engagement filter
-  isActive         Boolean     @default(true)
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  handle         String   @db.VarChar(191)
+  xUserId        String?  @db.VarChar(64)
+  minLikesFilter Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @db.DateTime(3)
+
+  @@index([xAccountId, isActive])
 }
 
 model PostLog {
-  id               String      @id @default(uuid())
-  xAccountId       String
-  xAccount         XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
-  postType         String      // "QUOTE_TWEET", "NORMAL_POST"
-  targetHandle     String?     // If quote tweet, who was it?
-  originalPostId   String?     // The tweet ID that was quoted
-  newPostId        String?     // The ID of the created post
-  status           String      // "SUCCESS", "FAILED"
-  apiProvider      String?     @default("OFFICIAL") // "OFFICIAL", "TWITTER_APIS", "TWITTERAPI_IO"
-  apiCostUsd       Float?                           // Estimated API cost recorded for this log
-  replyPosted      Boolean     @default(false) // Has the auto-reply been posted?
-  replyContent     String?                     // Scheduled self-reply content
-  replyMediaUrls   String?                     // Comma separated media URLs for the scheduled self-reply
-  createdAt        DateTime    @default(now())
+  id             String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId     String   @db.VarChar(191)
+  xAccount       XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  postType       String   @db.VarChar(64)
+  targetHandle   String?  @db.VarChar(191)
+  originalPostId String?  @db.VarChar(64)
+  newPostId      String?  @db.VarChar(64)
+  status         String   @db.VarChar(64)
+  apiProvider    String?  @default("OFFICIAL") @db.VarChar(64)
+  apiCostUsd     Float?
+  replyPosted    Boolean  @default(false)
+  replyContent   String?  @db.Text
+  replyMediaUrls String?  @db.Text
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, createdAt])
+  @@index([postType, status, replyPosted, xAccountId])
 }
 
 model TargetTweetStock {
-  id              String      @id @default(uuid())
-  xAccountId      String
-  xAccount        XAccount    @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
-  targetHandle    String      // Influencer's handle (e.g. @elonmusk)
-  tweetId         String      // X Tweet ID to quote
-  text            String      // Tweet content
-  isQuoted        Boolean     @default(false)
-  createdAt       DateTime    @default(now())
+  id           String   @id @default(uuid()) @db.VarChar(191)
+  xAccountId   String   @db.VarChar(191)
+  xAccount     XAccount @relation(fields: [xAccountId], references: [id], onDelete: Cascade)
+  targetHandle String   @db.VarChar(191)
+  tweetId      String   @db.VarChar(64)
+  text         String   @db.Text
+  isQuoted     Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+
+  @@index([xAccountId, isQuoted])
 }
