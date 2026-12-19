@@ -1,0 +1,18 @@
+# X-Driver Xserver Standard Crontab Template (DO NOT ACTIVATE BEFORE CUTOVER APPROVAL)
+# - Runs 100% locally on sv10332.xserver.jp via One-Shot Node.js v20 CLI + flock
+# - Zero Vercel HTTP calls, zero external DB traffic
+# - All dispatch jobs fail-closed while X_API_DISPATCH_ENABLED=false in /home/tkdzap/apps/x-driver/.env
+
+TZ=Asia/Tokyo
+
+# 1. Job Worker (O(1) idle fast-exit ~1.5ms when no due/stale jobs; executes full TS worker on due jobs)
+* * * * * /bin/bash /home/tkdzap/apps/x-driver/cli/xdriver-cli.sh worker --limit=5
+
+# 2. CSV Delayed Self-Reply & Buzz Monitoring (O(1) idle fast-exit; every 5 min cuts idle runs by 80%)
+*/5 * * * * /bin/bash /home/tkdzap/apps/x-driver/cli/xdriver-cli.sh auto-reply
+
+# 3. Daily Schedule Coordination & JST dailyPostCount Reset (00:05 JST)
+5 0 * * * /bin/bash /home/tkdzap/apps/x-driver/cli/xdriver-cli.sh daily-schedule --days=2 --recovery=60
+
+# 4. Auto-Cleanup of Expired Posts (hourly at :10)
+10 * * * * /bin/bash /home/tkdzap/apps/x-driver/cli/xdriver-cli.sh auto-cleanup

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
+    "build:xserver-cli": "node scripts/build-xserver-cli.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "npm run test:mock && npm run test:real-db",
