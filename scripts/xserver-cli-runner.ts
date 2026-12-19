@@ -26,6 +26,7 @@ import { coordinateAllActiveAccounts, coordinateDailySchedule } from '@/lib/queu
 import { executeScopedSingleNormalJob } from '@/lib/queue/scopedStockTestExecutor';
 import { runAutoReplyCycle } from '@/lib/cron/autoReplyService';
 import { runAutoCleanupCycle } from '@/lib/cron/autoCleanupService';
+import { dispatchFixedApiAction } from '@/lib/cron/xserverApiActions';
 import { isXDispatchEnabled, isScopedStockDispatchEnabled } from '@/lib/safetySwitch';
 import { decryptSecret } from '@/lib/crypto';
 import { isValidNumericXId } from '@/lib/xMediaUploadV2';
@@ -36,10 +37,12 @@ export type CliMode =
   | 'auto-reply'
   | 'auto-cleanup'
   | 'health-check'
-  | 'verify-runtime';
+  | 'verify-runtime'
+  | 'api-action';
 
 export interface CliArgs {
   mode: CliMode;
+  action?: string;
   limit: number;
   days: number;
   recovery: number;
@@ -53,10 +56,12 @@ const VALID_MODES: ReadonlySet<string> = new Set([
   'auto-cleanup',
   'health-check',
   'verify-runtime',
+  'api-action',
 ]);
 
 export function parseCliArgs(argv: string[]): CliArgs {
   let mode = '';
+  let action: string | undefined;
   let limit = 5;
   let days = 2;
   let recovery = 60;
@@ -65,6 +70,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
   for (const arg of argv) {
     if (arg.startsWith('--mode=')) {
       mode = arg.slice('--mode='.length).trim();
+    } else if (arg.startsWith('--action=')) {
+      action = arg.slice('--action='.length).trim();
     } else if (arg.startsWith('--limit=')) {
       const n = parseInt(arg.slice('--limit='.length), 10);
       if (Number.isFinite(n) && n > 0 && n <= 50) limit = n;
@@ -87,6 +94,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
 
   return {
     mode: mode as CliMode,
+    action,
     limit,
     days,
     recovery,
@@ -503,6 +511,24 @@ export async function executeCli(argv: string[], customPrisma?: PrismaClient) {
         return { mode: 'auto-cleanup', ...(await runAutoCleanupCycle(prisma)) };
       case 'health-check':
         return await runHealthCheck(prisma);
+      case 'api-action': {
+        const chunks: Buffer[] = [];
+        if (!process.stdin.isTTY) {
+          for await (const chunk of process.stdin) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+        }
+        const rawStdin = Buffer.concat(chunks).toString('utf8').trim();
+        const payload = rawStdin ? JSON.parse(rawStdin) : {};
+        const actionRes = await dispatchFixedApiAction(args.action || '', payload, prisma);
+        return {
+          success: actionRes.status >= 200 && actionRes.status < 300,
+          mode: 'api-action',
+          action: args.action,
+          status: actionRes.status,
+          body: actionRes.body,
+        };
+      }
       default:
         throw new Error(`Unsupported mode: ${args.mode}`);
     }

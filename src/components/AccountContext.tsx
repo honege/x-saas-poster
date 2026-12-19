@@ -62,7 +62,8 @@ export function AccountProvider({
             normalPostEnabled: Boolean(a.normalPostEnabled),
             dailyPostCount: a.dailyPostCount ?? 0,
             dailyApiLimit: a.dailyApiLimit ?? 45,
-            hasCredentials: Boolean(a.apiKey && a.accessToken),
+            hasCredentials: Boolean(a.hasCredentials ?? (a.hasApiKey && a.hasAccessToken) ?? (a.apiKey && a.accessToken)),
+            autoReplyEnabled: Boolean(a.autoReplyEnabled),
           }));
           setAccounts(mapped);
           return mapped;

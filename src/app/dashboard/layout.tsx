@@ -1,78 +1,127 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import DashboardSidebar from "@/components/layout/DashboardSidebar";
-import { AccountProvider } from "@/components/AccountContext";
+import { AccountProvider, XAccountSummary } from "@/components/AccountContext";
 
-export default async function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const session = await getServerSession(authOptions);
+function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  const [accounts, setAccounts] = useState<XAccountSummary[] | null>(null);
+  const [userMeta, setUserMeta] = useState<{
+    name?: string | null;
+    email?: string | null;
+    subscriptionTier: string;
+  } | null>(null);
 
-  if (!session || !session.user) {
-    redirect("/login");
-  }
+  useEffect(() => {
+    if (status === "loading") return;
 
-  if (!(session.user as any).id || (session as any).invalidUser) {
-    redirect("/login?error=SessionExpired");
-  }
+    if (status === "unauthenticated" || !session?.user) {
+      router.replace("/login");
+      return;
+    }
 
-  const userId = (session.user as any).id;
+    if (!(session.user as any).id || (session as any).invalidUser) {
+      router.replace("/login?error=SessionExpired");
+      return;
+    }
 
-  // Fetch user details for subscription plan
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true, email: true, subscriptionTier: true }
-  });
+    setUserMeta({
+      name: session.user.name,
+      email: session.user.email,
+      subscriptionTier: (session.user as any).subscriptionTier || "FREE",
+    });
 
-  // Fetch accounts
-  const rawAccounts = await prisma.xAccount.findMany({
-    where: { userId: userId },
-    select: {
-      id: true,
-      handle: true,
-      isActive: true,
-      normalPostEnabled: true,
-      dailyPostCount: true,
-      lastPostDate: true,
-      dailyApiLimit: true,
-      apiKey: true,
-      accessToken: true,
-      autoReplyEnabled: true,
-    },
-    orderBy: { createdAt: "asc" }
-  });
+    let cancelled = false;
+    fetch("/api/accounts")
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.replace("/login?error=SessionExpired");
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !Array.isArray(data)) return;
+        const todayJst = new Date().toLocaleDateString("en-CA", {
+          timeZone: "Asia/Tokyo",
+        });
+        const mapped: XAccountSummary[] = data.map((a: any) => ({
+          id: a.id,
+          handle: a.handle,
+          isActive: Boolean(a.isActive),
+          normalPostEnabled: Boolean(a.normalPostEnabled),
+          dailyPostCount: a.lastPostDate === todayJst ? a.dailyPostCount ?? 0 : 0,
+          dailyApiLimit: a.dailyApiLimit ?? 45,
+          hasCredentials: Boolean(
+            a.hasCredentials ??
+              (a.hasApiKey && a.hasAccessToken) ??
+              (a.apiKey && a.accessToken)
+          ),
+          autoReplyEnabled: Boolean(a.autoReplyEnabled),
+        }));
+        setAccounts(mapped);
+      })
+      .catch((err) => {
+        console.error("[DashboardLayout] failed to fetch accounts:", err);
+        if (!cancelled) setAccounts([]);
+      });
 
-  const todayJst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
-  const accounts = rawAccounts.map(a => ({
-    id: a.id,
-    handle: a.handle,
-    isActive: a.isActive,
-    normalPostEnabled: a.normalPostEnabled,
-    dailyPostCount: a.lastPostDate === todayJst ? a.dailyPostCount : 0,
-    dailyApiLimit: a.dailyApiLimit,
-    hasCredentials: Boolean(a.apiKey && a.accessToken),
-    autoReplyEnabled: a.autoReplyEnabled,
-  }));
+    return () => {
+      cancelled = true;
+    };
+  }, [status, session, router]);
 
-  if (!user) {
-    redirect("/login?error=SessionExpired");
+  if (status === "loading" || !userMeta || accounts === null) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color: "var(--text-muted)",
+        }}
+      >
+        読み込み中...
+      </div>
+    );
   }
 
   return (
     <AccountProvider initialAccounts={accounts}>
       <div className="dashboard-layout">
-        <DashboardSidebar 
-          user={user} 
-          accounts={accounts} 
-        />
-        <div className="main-content">
-          {children}
-        </div>
+        <DashboardSidebar user={userMeta} accounts={accounts} />
+        <div className="main-content">{children}</div>
       </div>
     </AccountProvider>
+  );
+}
+
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div
+          style={{
+            minHeight: "100vh",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--text-muted)",
+          }}
+        >
+          読み込み中...
+        </div>
+      }
+    >
+      <DashboardLayoutInner>{children}</DashboardLayoutInner>
+    </Suspense>
   );
 }

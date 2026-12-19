@@ -6,7 +6,7 @@ import { useAccount } from "@/components/AccountContext";
 import type {
   AccountOverviewItem,
   AccountsOverviewResponse,
-} from "@/app/api/accounts/overview/route";
+} from "@/types/accountsOverview";
 import {
   RefreshCw,
   ExternalLink,

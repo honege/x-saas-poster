@@ -4,38 +4,14 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isXDispatchEnabled } from "@/lib/safetySwitch";
 import { PrismaClient } from "@prisma/client";
+import type {
+  AccountOverviewItem,
+  AccountsOverviewResponse,
+} from "@/types/accountsOverview";
+
+export type { AccountOverviewItem, AccountsOverviewResponse };
 
 export const dynamic = "force-dynamic";
-
-export interface AccountOverviewItem {
-  id: string;
-  handle: string;
-  isActive: boolean;
-  normalPostEnabled: boolean;
-  postingApiProvider: string;
-  pendingStockCount: number;
-  nextScheduledAt: string | null;
-  nextJobType: string | null;
-  latestSuccessPost: {
-    postId: string;
-    postUrl: string;
-    postedAt: string;
-    contentPreview: string;
-    postType: string;
-  } | null;
-}
-
-export interface AccountsOverviewResponse {
-  success: true;
-  isSystemDispatchEnabled: boolean;
-  summary: {
-    totalAccounts: number;
-    autoPostOnCount: number;
-    autoPostOffCount: number;
-    totalPendingStocks: number;
-  };
-  accounts: AccountOverviewItem[];
-}
 
 const KNOWN_MOCK_POST_LOG_IDS = [
   "d7b46dc9-cf90-49bb-b59d-ded3fd985ea0",

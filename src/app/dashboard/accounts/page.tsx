@@ -1,19 +1,31 @@
-import { redirect } from "next/navigation";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { buildAccountsOverviewForUser } from "@/app/api/accounts/overview/route";
+"use client";
+
+import React, { useEffect, useState } from "react";
+import type { AccountsOverviewResponse } from "@/types/accountsOverview";
 import AccountsClientPage from "./AccountsClientPage";
 
-export const dynamic = "force-dynamic";
+export default function AccountsOverviewPage() {
+  const [initialOverview, setInitialOverview] =
+    useState<AccountsOverviewResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-export default async function AccountsOverviewPage() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user || !(session.user as any).id) {
-    redirect("/login");
-  }
-
-  const userId = String((session.user as any).id);
-  const initialOverview = await buildAccountsOverviewForUser(userId);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/accounts/overview")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("アカウント一覧の取得に失敗しました");
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled) setInitialOverview(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err?.message || "読み込みエラー");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <main
@@ -26,7 +38,20 @@ export default async function AccountsOverviewPage() {
         overflowX: "hidden",
       }}
     >
-      <AccountsClientPage initialData={initialOverview} />
+      {error ? (
+        <div className="glass-panel" style={{ padding: "24px", color: "#fca5a5" }}>
+          {error}
+        </div>
+      ) : !initialOverview ? (
+        <div
+          className="glass-panel"
+          style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)" }}
+        >
+          全アカウント一覧を読み込み中...
+        </div>
+      ) : (
+        <AccountsClientPage initialData={initialOverview} />
+      )}
     </main>
   );
 }

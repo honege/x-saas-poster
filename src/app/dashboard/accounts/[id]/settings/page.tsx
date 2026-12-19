@@ -1,4 +1,8 @@
-import { redirect } from "next/navigation";
+import AccountSettingsRedirectClient from "./AccountSettingsRedirectClient";
+
+export function generateStaticParams() {
+  return [{ id: "_" }];
+}
 
 export default async function AccountSettingsRedirect({
   params,
@@ -6,5 +10,5 @@ export default async function AccountSettingsRedirect({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  redirect(`/dashboard/settings/${id}`);
+  return <AccountSettingsRedirectClient paramId={id} />;
 }

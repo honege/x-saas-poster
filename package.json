@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
+    "build:static": "node scripts/build-static-export.mjs",
     "build:xserver-cli": "node scripts/build-xserver-cli.mjs",
     "start": "next start",
     "lint": "eslint",

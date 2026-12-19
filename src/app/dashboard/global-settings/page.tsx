@@ -1,68 +1,42 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { redirect } from "next/navigation";
+"use client";
+
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { sanitizeGlobalKeysForClient } from "@/lib/globalSettingsService";
-import GlobalSettingsClientPage from "./GlobalSettingsClientPage";
+import GlobalSettingsClientPage, {
+  GlobalAccountItem,
+} from "./GlobalSettingsClientPage";
 
-export const dynamic = "force-dynamic";
+interface GlobalSettingsPayload {
+  hasGlobalTwitterApisKey?: boolean;
+  hasGlobalTwitterApiIoKey?: boolean;
+  globalKeys?: {
+    hasGlobalTwitterApisKey: boolean;
+    hasGlobalTwitterApiIoKey: boolean;
+  };
+  accounts: GlobalAccountItem[];
+}
 
-export default async function GlobalSettingsPage() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user || !(session.user as any).id) {
-    redirect("/login");
-  }
+export default function GlobalSettingsPage() {
+  const [data, setData] = useState<GlobalSettingsPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const userId = (session.user as any).id as string;
-
-  const [user, xAccounts] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        globalTwitterApisApiKey: true,
-        globalTwitterApiIoApiKey: true,
-      },
-    }),
-    prisma.xAccount.findMany({
-      where: { userId },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        handle: true,
-        isActive: true,
-        normalPostEnabled: true,
-        postingApiProvider: true,
-        normalPostOrder: true,
-        normalPostFluctuation: true,
-        twitterApisApiKey: true,
-        twitterApiIoApiKey: true,
-      },
-    }),
-  ]);
-
-  const globalKeyStatus = sanitizeGlobalKeysForClient(user);
-
-  const sanitizedAccounts = xAccounts.map((acc) => ({
-    id: acc.id,
-    handle: acc.handle,
-    isActive: acc.isActive,
-    normalPostEnabled: acc.normalPostEnabled,
-    postingApiProvider: (acc.postingApiProvider || "OFFICIAL") as
-      | "OFFICIAL"
-      | "TWITTER_APIS"
-      | "TWITTERAPI_IO",
-    normalPostOrder: (acc.normalPostOrder || "SEQUENTIAL") as
-      | "SEQUENTIAL"
-      | "RANDOM",
-    normalPostFluctuation: acc.normalPostFluctuation ?? 15,
-    hasIndividualTwitterApisKey: Boolean(
-      acc.twitterApisApiKey && acc.twitterApisApiKey.trim().length > 0
-    ),
-    hasIndividualTwitterApiIoKey: Boolean(
-      acc.twitterApiIoApiKey && acc.twitterApiIoApiKey.trim().length > 0
-    ),
-  }));
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/global-settings")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("一括設定の取得に失敗しました");
+        return res.json();
+      })
+      .then((json) => {
+        if (!cancelled) setData(json);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err?.message || "読み込みエラー");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <main
@@ -83,7 +57,13 @@ export default async function GlobalSettingsPage() {
           <h1 style={{ fontSize: "1.5rem", fontWeight: "bold", margin: 0 }}>
             ⚙️ 一括設定
           </h1>
-          <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
+          <p
+            style={{
+              fontSize: "0.85rem",
+              color: "var(--text-muted)",
+              margin: "4px 0 0 0",
+            }}
+          >
             共通APIキー管理・複数アカウントへの設定一括適用（個別設定は引き続き各アカウント設定画面で自由に変更できます）
           </p>
         </div>
@@ -101,11 +81,28 @@ export default async function GlobalSettingsPage() {
         </Link>
       </div>
 
-      <GlobalSettingsClientPage
-        initialHasGlobalTwitterApisKey={globalKeyStatus.hasGlobalTwitterApisKey}
-        initialHasGlobalTwitterApiIoKey={globalKeyStatus.hasGlobalTwitterApiIoKey}
-        initialAccounts={sanitizedAccounts}
-      />
+      {error ? (
+        <div className="glass-panel" style={{ padding: "24px", color: "#fca5a5" }}>
+          {error}
+        </div>
+      ) : !data ? (
+        <div
+          className="glass-panel"
+          style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)" }}
+        >
+          一括設定を読み込み中...
+        </div>
+      ) : (
+        <GlobalSettingsClientPage
+          initialHasGlobalTwitterApisKey={Boolean(
+            data.hasGlobalTwitterApisKey ?? data.globalKeys?.hasGlobalTwitterApisKey
+          )}
+          initialHasGlobalTwitterApiIoKey={Boolean(
+            data.hasGlobalTwitterApiIoKey ?? data.globalKeys?.hasGlobalTwitterApiIoKey
+          )}
+          initialAccounts={data.accounts || []}
+        />
+      )}
     </main>
   );
 }

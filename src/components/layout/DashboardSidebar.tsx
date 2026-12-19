@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams, useParams } from "next/navigat
 import { signOut } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import { useAccount } from "@/components/AccountContext";
+import { extractAccountIdFromPathname } from "@/lib/clientRouteParam";
 
 type SidebarProps = {
   user: { name?: string | null; email?: string | null; subscriptionTier: string };
@@ -26,8 +27,12 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
 
   const accounts = contextAccounts.length > 0 ? contextAccounts : initialAccounts || [];
 
-  // URLから現在のaccountIdを取得する
-  const pathAccountId = (params?.accountId as string) || (params?.id as string);
+  // URLから現在のaccountIdを取得する（静的出力シェル "_" 時は実URLから抽出）
+  const rawPathParam = (params?.accountId as string) || (params?.id as string);
+  const pathAccountId =
+    (rawPathParam && rawPathParam !== "_" ? rawPathParam : "") ||
+    extractAccountIdFromPathname(pathname) ||
+    (typeof window !== "undefined" ? extractAccountIdFromPathname(window.location.pathname) : "");
   const queryAccountId = searchParams?.get("accountId");
   const isInitialMountRef = useRef(true);
 

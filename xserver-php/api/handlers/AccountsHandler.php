@@ -1,0 +1,610 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Accounts, Overview, Summary, Schedule, Reply Settings, Global Settings & Bulk Apply Handler.
+ * Zero N+1 queries; strict ownership enforcement; AES-256-GCM encryption via XDriverCrypto.
+ */
+final class XDriverAccountsHandler
+{
+    private const KNOWN_MOCK_POST_LOG_IDS = [
+        'd7b46dc9-cf90-49bb-b59d-ded3fd985ea0',
+        '962f93ed-b34a-4ee2-937f-b7aa5ba65992',
+    ];
+
+    public static function listAccounts(PDO $pdo, array $user): void
+    {
+        $stmt = $pdo->prepare('SELECT * FROM `XAccount` WHERE `userId` = ? ORDER BY `createdAt` ASC');
+        $stmt->execute([(string)$user['id']]);
+        $rows = $stmt->fetchAll();
+        $out = array_map(static fn($r) => XDriverHttp::sanitizeAccount($r, $user), $rows);
+        XDriverHttp::json($out);
+    }
+
+    public static function createAccount(PDO $pdo, array $user): void
+    {
+        $body = XDriverHttp::readJsonBody();
+        $userId = (string)$user['id'];
+        $tier = (string)($user['subscriptionTier'] ?? 'FREE');
+        $limits = ['FREE' => 3, 'TRIAL' => 1, 'LITE' => 3, 'STANDARD' => 10, 'PREMIUM' => 20, 'MASTER' => 30];
+        $maxAccounts = $limits[$tier] ?? 3;
+        $isOwner = strtolower((string)($user['email'] ?? '')) === 'cjp490114@gmail.com';
+
+        $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM `XAccount` WHERE `userId` = ?');
+        $cntStmt->execute([$userId]);
+        $currentCount = (int)$cntStmt->fetchColumn();
+        if (!$isOwner && $currentCount >= $maxAccounts) {
+            XDriverHttp::json(['error' => "現在のプラン({$tier})のアカウント登録上限({$maxAccounts}件)に達しています。"], 403);
+        }
+
+        $rawHandle = trim((string)($body['handle'] ?? ''));
+        if ($rawHandle === '') {
+            XDriverHttp::json(['error' => 'Xハンドル（@username）が必要です。'], 400);
+        }
+        $handle = str_starts_with($rawHandle, '@') ? $rawHandle : '@' . $rawHandle;
+
+        $id = XDriverHttp::uuidv4();
+        $now = XDriverHttp::nowUtcDb();
+
+        $enc = static function (mixed $v): ?string {
+            $s = trim((string)($v ?? ''));
+            return $s === '' ? null : XDriverCrypto::encrypt($s);
+        };
+
+        $ins = $pdo->prepare(
+            'INSERT INTO `XAccount`
+             (`id`, `userId`, `handle`, `name`, `apiKey`, `apiSecret`, `accessToken`, `accessSecret`, `bearerToken`,
+              `isActive`, `normalPostEnabled`, `postingApiProvider`, `normalPostOrder`, `normalPostFluctuation`,
+              `dailyApiLimit`, `createdAt`, `updatedAt`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 15, 45, ?, ?)'
+        );
+        $ins->execute([
+            $id,
+            $userId,
+            $handle,
+            trim((string)($body['name'] ?? '')) ?: null,
+            $enc($body['apiKey'] ?? null),
+            $enc($body['apiSecret'] ?? null),
+            $enc($body['accessToken'] ?? null),
+            $enc($body['accessSecret'] ?? null),
+            $enc($body['bearerToken'] ?? null),
+            in_array($body['postingApiProvider'] ?? 'OFFICIAL', ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)
+                ? (string)$body['postingApiProvider'] : 'OFFICIAL',
+            'SEQUENTIAL',
+            $now,
+            $now,
+        ]);
+
+        $created = XDriverSecurity::requireOwnedAccount($pdo, $id, $userId);
+        XDriverHttp::json(XDriverHttp::sanitizeAccount($created, $user), 201);
+    }
+
+    /**
+     * GET /api/accounts/overview — Phase 8-41/43 batched zero-N+1 overview for all accounts.
+     */
+    public static function overview(PDO $pdo, array $user): void
+    {
+        $userId = (string)$user['id'];
+        $stmt = $pdo->prepare(
+            'SELECT `id`, `handle`, `isActive`, `normalPostEnabled`, `postingApiProvider`
+             FROM `XAccount` WHERE `userId` = ? ORDER BY `createdAt` ASC'
+        );
+        $stmt->execute([$userId]);
+        $accounts = $stmt->fetchAll();
+
+        if (empty($accounts)) {
+            XDriverHttp::json([
+                'success' => true,
+                'isSystemDispatchEnabled' => XDriverDb::isXDispatchEnabled(),
+                'summary' => [
+                    'totalAccounts' => 0,
+                    'autoPostOnCount' => 0,
+                    'autoPostOffCount' => 0,
+                    'totalPendingStocks' => 0,
+                ],
+                'accounts' => [],
+            ]);
+        }
+
+        $ids = array_column($accounts, 'id');
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+
+        // Batch 1: Pending stock counts
+        $stockStmt = $pdo->prepare(
+            "SELECT `xAccountId`, COUNT(*) AS cnt FROM `NormalPostStock`
+             WHERE `xAccountId` IN ({$ph}) AND `isPosted` = 0 GROUP BY `xAccountId`"
+        );
+        $stockStmt->execute($ids);
+        $pendingMap = [];
+        foreach ($stockStmt->fetchAll() as $r) {
+            $pendingMap[(string)$r['xAccountId']] = (int)$r['cnt'];
+        }
+
+        // Batch 2: Next pending job per account
+        $jobStmt = $pdo->prepare(
+            "SELECT `xAccountId`, `scheduledAt`, `jobType` FROM `PostJob`
+             WHERE `xAccountId` IN ({$ph}) AND `status` = 'PENDING'
+             ORDER BY `scheduledAt` ASC"
+        );
+        $jobStmt->execute($ids);
+        $nextJobMap = [];
+        foreach ($jobStmt->fetchAll() as $j) {
+            $aid = (string)$j['xAccountId'];
+            if (!isset($nextJobMap[$aid])) {
+                $nextJobMap[$aid] = $j;
+            }
+        }
+
+        // Batch 3: Latest real successful PostLog per account
+        $mockPh = implode(',', array_fill(0, count(self::KNOWN_MOCK_POST_LOG_IDS), '?'));
+        $logStmt = $pdo->prepare(
+            "SELECT `id`, `xAccountId`, `postType`, `newPostId`, `createdAt` FROM `PostLog`
+             WHERE `xAccountId` IN ({$ph})
+               AND `status` = 'SUCCESS'
+               AND `newPostId` IS NOT NULL
+               AND `newPostId` NOT LIKE 'mock_%'
+               AND `id` NOT IN ({$mockPh})
+             ORDER BY `createdAt` DESC
+             LIMIT 300"
+        );
+        $logStmt->execute(array_merge($ids, self::KNOWN_MOCK_POST_LOG_IDS));
+        $latestLogMap = [];
+        foreach ($logStmt->fetchAll() as $l) {
+            $aid = (string)$l['xAccountId'];
+            $pid = trim((string)($l['newPostId'] ?? ''));
+            if (!isset($latestLogMap[$aid]) && preg_match('/^\d+$/', $pid)) {
+                $latestLogMap[$aid] = $l;
+            }
+        }
+
+        $onCount = 0;
+        $offCount = 0;
+        $totalPending = 0;
+        $items = [];
+
+        foreach ($accounts as $acc) {
+            $aid = (string)$acc['id'];
+            $enabled = (bool)$acc['normalPostEnabled'];
+            if ($enabled) {
+                $onCount++;
+            } else {
+                $offCount++;
+            }
+            $pending = $pendingMap[$aid] ?? 0;
+            $totalPending += $pending;
+
+            $nj = $nextJobMap[$aid] ?? null;
+            $ll = $latestLogMap[$aid] ?? null;
+            $cleanHandle = ltrim((string)$acc['handle'], '@');
+
+            $items[] = [
+                'id' => $aid,
+                'handle' => (string)$acc['handle'],
+                'isActive' => (bool)$acc['isActive'],
+                'normalPostEnabled' => $enabled,
+                'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),
+                'pendingStockCount' => $pending,
+                'nextScheduledAt' => $nj ? XDriverHttp::toIsoUtc((string)$nj['scheduledAt']) : null,
+                'nextJobType' => $nj ? (string)$nj['jobType'] : null,
+                'latestSuccessPost' => $ll ? [
+                    'postId' => (string)$ll['newPostId'],
+                    'postUrl' => "https://x.com/{$cleanHandle}/status/{$ll['newPostId']}",
+                    'postedAt' => XDriverHttp::toIsoUtc((string)$ll['createdAt']),
+                    'contentPreview' => '',
+                    'postType' => (string)$ll['postType'],
+                ] : null,
+            ];
+        }
+
+        XDriverHttp::json([
+            'success' => true,
+            'isSystemDispatchEnabled' => XDriverDb::isXDispatchEnabled(),
+            'summary' => [
+                'totalAccounts' => count($accounts),
+                'autoPostOnCount' => $onCount,
+                'autoPostOffCount' => $offCount,
+                'totalPendingStocks' => $totalPending,
+            ],
+            'accounts' => $items,
+        ]);
+    }
+
+    public static function getAccount(PDO $pdo, array $user, string $accountId): void
+    {
+        $row = XDriverSecurity::requireOwnedAccount($pdo, $accountId, (string)$user['id']);
+        XDriverHttp::json(XDriverHttp::sanitizeAccount($row, $user));
+    }
+
+    public static function updateAccount(PDO $pdo, array $user, string $accountId): void
+    {
+        $userId = (string)$user['id'];
+        $existing = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+        $body = XDriverHttp::readJsonBody();
+
+        // Action: verify external API provider connection via fixed Node CLI bridge
+        if (($body['action'] ?? '') === 'test_external_api_connection' || ($body['action'] ?? '') === 'verify_provider') {
+            $res = XDriverNodeCliBridge::invoke('verify-provider', [
+                'userId' => $userId,
+                'accountId' => $accountId,
+                'provider' => (string)($body['provider'] ?? $existing['postingApiProvider'] ?? 'TWITTER_APIS'),
+                'apiKey' => isset($body['apiKey']) ? (string)$body['apiKey'] : '',
+            ]);
+            XDriverHttp::json($res['body'], $res['status']);
+        }
+
+        $sets = [];
+        $vals = [];
+
+        $boolFields = ['isActive', 'normalPostEnabled', 'autoReplyEnabled'];
+        foreach ($boolFields as $f) {
+            if (array_key_exists($f, $body)) {
+                $sets[] = "`{$f}` = ?";
+                $vals[] = $body[$f] ? 1 : 0;
+            }
+        }
+
+        $intFields = ['normalPostFluctuation', 'normalPostReplyDelay', 'replyThreshold', 'autoCleanupHours', 'dailyApiLimit'];
+        foreach ($intFields as $f) {
+            if (array_key_exists($f, $body) && is_numeric($body[$f])) {
+                $sets[] = "`{$f}` = ?";
+                $vals[] = (int)$body[$f];
+            }
+        }
+
+        if (isset($body['postingApiProvider']) && in_array($body['postingApiProvider'], ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)) {
+            $sets[] = '`postingApiProvider` = ?';
+            $vals[] = (string)$body['postingApiProvider'];
+        }
+        if (isset($body['normalPostOrder']) && in_array($body['normalPostOrder'], ['SEQUENTIAL', 'RANDOM'], true)) {
+            $sets[] = '`normalPostOrder` = ?';
+            $vals[] = (string)$body['normalPostOrder'];
+        }
+        if (isset($body['selfReplyMode']) && in_array($body['selfReplyMode'], ['NOTIFY_ONLY', 'AUTO_POST', 'BOTH'], true)) {
+            $sets[] = '`selfReplyMode` = ?';
+            $vals[] = (string)$body['selfReplyMode'];
+        }
+        if (array_key_exists('replyTemplate', $body)) {
+            $sets[] = '`replyTemplate` = ?';
+            $vals[] = $body['replyTemplate'] === null ? null : (string)$body['replyTemplate'];
+        }
+        if (array_key_exists('replyMediaUrl', $body)) {
+            $sets[] = '`replyMediaUrl` = ?';
+            $vals[] = $body['replyMediaUrl'] === null ? null : (string)$body['replyMediaUrl'];
+        }
+        if (array_key_exists('scheduleConfig', $body)) {
+            $sc = is_string($body['scheduleConfig'])
+                ? $body['scheduleConfig']
+                : json_encode($body['scheduleConfig'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $sets[] = '`scheduleConfig` = ?';
+            $vals[] = $sc;
+        }
+
+        // Encrypted credential fields: NEVER overwrite with empty string unless explicitly requested!
+        $encFields = ['apiKey', 'apiSecret', 'accessToken', 'accessSecret', 'bearerToken', 'lineNotifyToken', 'twitterApisApiKey', 'twitterApiIoApiKey'];
+        foreach ($encFields as $f) {
+            if (isset($body[$f]) && is_string($body[$f]) && trim($body[$f]) !== '') {
+                $sets[] = "`{$f}` = ?";
+                $vals[] = XDriverCrypto::encrypt(trim($body[$f]));
+            }
+        }
+
+        if (!empty($sets)) {
+            $sets[] = '`updatedAt` = ?';
+            $vals[] = XDriverHttp::nowUtcDb();
+            $vals[] = $accountId;
+            $vals[] = $userId;
+            $sql = 'UPDATE `XAccount` SET ' . implode(', ', $sets) . ' WHERE `id` = ? AND `userId` = ?';
+            $pdo->prepare($sql)->execute($vals);
+        }
+
+        // Sync schedule via fixed Node CLI bridge only when dispatch is enabled AND schedule/ON-OFF changed
+        $scheduleTouched = array_key_exists('scheduleConfig', $body) || array_key_exists('normalPostEnabled', $body);
+        $syncStatus = null;
+        if ($scheduleTouched && XDriverDb::isXDispatchEnabled()) {
+            $syncRes = XDriverNodeCliBridge::invoke('sync-schedule', [
+                'userId' => $userId,
+                'accountId' => $accountId,
+            ]);
+            $syncStatus = $syncRes['body'];
+        }
+
+        $updated = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+        $out = XDriverHttp::sanitizeAccount($updated, $user);
+        if ($syncStatus !== null) {
+            $out['scheduleSync'] = $syncStatus;
+        }
+        XDriverHttp::json($out);
+    }
+
+    public static function deleteAccount(PDO $pdo, array $user, string $accountId): void
+    {
+        $userId = (string)$user['id'];
+        XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+        $stmt = $pdo->prepare('DELETE FROM `XAccount` WHERE `id` = ? AND `userId` = ?');
+        $stmt->execute([$accountId, $userId]);
+        XDriverHttp::json(['success' => true]);
+    }
+
+    public static function summary(PDO $pdo, array $user, string $accountId): void
+    {
+        $userId = (string)$user['id'];
+        $acc = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+
+        $stockStmt = $pdo->prepare(
+            'SELECT `isPosted`, COUNT(*) AS cnt FROM `NormalPostStock` WHERE `xAccountId` = ? GROUP BY `isPosted`'
+        );
+        $stockStmt->execute([$accountId]);
+        $unposted = 0;
+        $posted = 0;
+        foreach ($stockStmt->fetchAll() as $r) {
+            if ((int)$r['isPosted'] === 0) {
+                $unposted = (int)$r['cnt'];
+            } else {
+                $posted = (int)$r['cnt'];
+            }
+        }
+
+        $njStmt = $pdo->prepare(
+            "SELECT `id`, `scheduledAt`, `status` FROM `PostJob`
+             WHERE `xAccountId` = ? AND `status` = 'PENDING' ORDER BY `scheduledAt` ASC LIMIT 1"
+        );
+        $njStmt->execute([$accountId]);
+        $nextJob = $njStmt->fetch();
+
+        $tStmt = $pdo->prepare('SELECT COUNT(*) FROM `TargetAccount` WHERE `xAccountId` = ?');
+        $tStmt->execute([$accountId]);
+        $targetCount = (int)$tStmt->fetchColumn();
+
+        $monthStart = (new DateTimeImmutable('first day of this month 00:00:00', new DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+        $mStmt = $pdo->prepare(
+            "SELECT `status`, COUNT(*) AS cnt FROM `PostLog`
+             WHERE `xAccountId` = ? AND `createdAt` >= ? AND `status` IN ('SUCCESS', 'FAILED')
+             GROUP BY `status`"
+        );
+        $mStmt->execute([$accountId, $monthStart]);
+        $monthlySuccess = 0;
+        $monthlyFailed = 0;
+        foreach ($mStmt->fetchAll() as $r) {
+            if ($r['status'] === 'SUCCESS') {
+                $monthlySuccess = (int)$r['cnt'];
+            } elseif ($r['status'] === 'FAILED') {
+                $monthlyFailed = (int)$r['cnt'];
+            }
+        }
+
+        $provider = (string)($acc['postingApiProvider'] ?: 'OFFICIAL');
+        $estimatedCost = $provider === 'TWITTER_APIS'
+            ? sprintf('$%.4f USD', $monthlySuccess * 0.0016)
+            : ($provider === 'TWITTERAPI_IO'
+                ? sprintf('$%.4f USD', $monthlySuccess * 0.0020)
+                : '公式BYOK（X社直接請求）');
+
+        XDriverHttp::json([
+            'accountId' => (string)$acc['id'],
+            'handle' => (string)$acc['handle'],
+            'isActive' => (bool)$acc['isActive'],
+            'normalPostEnabled' => (bool)$acc['normalPostEnabled'],
+            'hasCredentials' => !empty($acc['apiKey']) && !empty($acc['accessToken']),
+            'autoReplyEnabled' => (bool)$acc['autoReplyEnabled'],
+            'postingApiProvider' => $provider,
+            'targetCount' => $targetCount,
+            'stats' => [
+                'unpostedStockCount' => $unposted,
+                'postedStockCount' => $posted,
+                'totalStockCount' => $unposted + $posted,
+                'nextJob' => $nextJob ? [
+                    'id' => (string)$nextJob['id'],
+                    'scheduledAt' => XDriverHttp::toIsoUtc((string)$nextJob['scheduledAt']),
+                    'status' => (string)$nextJob['status'],
+                ] : null,
+            ],
+            'monthlyStats' => [
+                'successCount' => $monthlySuccess,
+                'failedCount' => $monthlyFailed,
+                'estimatedCost' => $estimatedCost,
+                'provider' => $provider,
+            ],
+        ]);
+    }
+
+    public static function schedule(PDO $pdo, array $user, string $accountId, string $method): void
+    {
+        $userId = (string)$user['id'];
+        $acc = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+
+        if ($method === 'GET') {
+            $parsed = null;
+            if (!empty($acc['scheduleConfig'])) {
+                $parsed = json_decode((string)$acc['scheduleConfig'], true);
+            }
+            XDriverHttp::json([
+                'scheduleConfig' => $acc['scheduleConfig'] ?? null,
+                'parsed' => $parsed,
+                'normalPostFluctuation' => (int)($acc['normalPostFluctuation'] ?? 15),
+                'normalPostOrder' => (string)($acc['normalPostOrder'] ?? 'SEQUENTIAL'),
+            ]);
+        }
+
+        $body = XDriverHttp::readJsonBody();
+        $scRaw = $body['scheduleConfig'] ?? $body['slots'] ?? $body;
+        $scStr = is_string($scRaw) ? $scRaw : json_encode($scRaw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $pdo->prepare('UPDATE `XAccount` SET `scheduleConfig` = ?, `updatedAt` = ? WHERE `id` = ? AND `userId` = ?')
+            ->execute([$scStr, XDriverHttp::nowUtcDb(), $accountId, $userId]);
+
+        $syncRes = null;
+        if (XDriverDb::isXDispatchEnabled()) {
+            $syncRes = XDriverNodeCliBridge::invoke('sync-schedule', ['userId' => $userId, 'accountId' => $accountId])['body'];
+        }
+        XDriverHttp::json(['success' => true, 'scheduleConfig' => $scStr, 'scheduleSync' => $syncRes]);
+    }
+
+    public static function replySettings(PDO $pdo, array $user, string $accountId, string $method): void
+    {
+        $userId = (string)$user['id'];
+        $acc = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+        if ($method === 'GET') {
+            XDriverHttp::json([
+                'autoReplyEnabled' => (bool)$acc['autoReplyEnabled'],
+                'replyThreshold' => (int)$acc['replyThreshold'],
+                'selfReplyMode' => (string)$acc['selfReplyMode'],
+                'replyTemplate' => $acc['replyTemplate'],
+                'replyMediaUrl' => $acc['replyMediaUrl'],
+                'hasLineNotifyToken' => !empty($acc['lineNotifyToken']),
+            ]);
+        }
+        self::updateAccount($pdo, $user, $accountId);
+    }
+
+    /**
+     * GET/PUT/POST /api/global-settings
+     */
+    public static function globalSettings(PDO $pdo, array $user, string $method): void
+    {
+        $userId = (string)$user['id'];
+
+        if ($method === 'GET') {
+            $stmt = $pdo->prepare(
+                'SELECT `id`, `handle`, `isActive`, `normalPostEnabled`, `postingApiProvider`,
+                        `normalPostOrder`, `normalPostFluctuation`, `twitterApisApiKey`, `twitterApiIoApiKey`
+                 FROM `XAccount` WHERE `userId` = ? ORDER BY `createdAt` ASC'
+            );
+            $stmt->execute([$userId]);
+            $rows = $stmt->fetchAll();
+
+            $hasApis = !empty(trim((string)($user['globalTwitterApisApiKey'] ?? '')));
+            $hasApiIo = !empty(trim((string)($user['globalTwitterApiIoApiKey'] ?? '')));
+
+            XDriverHttp::json([
+                'hasGlobalTwitterApisKey' => $hasApis,
+                'hasGlobalTwitterApiIoKey' => $hasApiIo,
+                'globalKeys' => [
+                    'hasGlobalTwitterApisKey' => $hasApis,
+                    'hasGlobalTwitterApiIoKey' => $hasApiIo,
+                ],
+                'accounts' => array_map(static fn($acc) => [
+                    'id' => (string)$acc['id'],
+                    'handle' => (string)$acc['handle'],
+                    'isActive' => (bool)$acc['isActive'],
+                    'normalPostEnabled' => (bool)$acc['normalPostEnabled'],
+                    'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),
+                    'normalPostOrder' => (string)($acc['normalPostOrder'] ?: 'SEQUENTIAL'),
+                    'normalPostFluctuation' => (int)($acc['normalPostFluctuation'] ?? 15),
+                    'hasIndividualTwitterApisKey' => !empty(trim((string)($acc['twitterApisApiKey'] ?? ''))),
+                    'hasIndividualTwitterApiIoKey' => !empty(trim((string)($acc['twitterApiIoApiKey'] ?? ''))),
+                ], $rows),
+            ]);
+        }
+
+        $body = XDriverHttp::readJsonBody();
+
+        // POST: Verify global key connection via fixed CLI bridge
+        if ($method === 'POST') {
+            $res = XDriverNodeCliBridge::invoke('verify-provider', [
+                'userId' => $userId,
+                'provider' => (string)($body['provider'] ?? 'TWITTER_APIS'),
+                'apiKey' => isset($body['apiKey']) ? (string)$body['apiKey'] : '',
+            ]);
+            XDriverHttp::json($res['body'], $res['status']);
+        }
+
+        // PUT: Save encrypted global keys for the logged-in user ONLY
+        $sets = [];
+        $vals = [];
+        if (isset($body['twitterApisApiKey']) && is_string($body['twitterApisApiKey']) && trim($body['twitterApisApiKey']) !== '') {
+            $sets[] = '`globalTwitterApisApiKey` = ?';
+            $vals[] = XDriverCrypto::encrypt(trim($body['twitterApisApiKey']));
+        }
+        if (isset($body['twitterApiIoApiKey']) && is_string($body['twitterApiIoApiKey']) && trim($body['twitterApiIoApiKey']) !== '') {
+            $sets[] = '`globalTwitterApiIoApiKey` = ?';
+            $vals[] = XDriverCrypto::encrypt(trim($body['twitterApiIoApiKey']));
+        }
+        if (!empty($sets)) {
+            $sets[] = '`updatedAt` = ?';
+            $vals[] = XDriverHttp::nowUtcDb();
+            $vals[] = $userId;
+            $pdo->prepare('UPDATE `User` SET ' . implode(', ', $sets) . ' WHERE `id` = ?')->execute($vals);
+        }
+
+        $uStmt = $pdo->prepare('SELECT `globalTwitterApisApiKey`, `globalTwitterApiIoApiKey` FROM `User` WHERE `id` = ?');
+        $uStmt->execute([$userId]);
+        $u = $uStmt->fetch() ?: [];
+
+        XDriverHttp::json([
+            'success' => true,
+            'message' => '共通APIキーを保存しました',
+            'hasGlobalTwitterApisKey' => !empty(trim((string)($u['globalTwitterApisApiKey'] ?? ''))),
+            'hasGlobalTwitterApiIoKey' => !empty(trim((string)($u['globalTwitterApiIoApiKey'] ?? ''))),
+        ]);
+    }
+
+    /**
+     * POST /api/global-settings/apply — Bulk settings & Phase 8-38 bulk normalPostEnabled ON/OFF.
+     * Strictly updates ONLY owned accounts and ONLY explicitly checked fields (`isActive` untouched!).
+     */
+    public static function applyGlobalSettings(PDO $pdo, array $user): void
+    {
+        $userId = (string)$user['id'];
+        $body = XDriverHttp::readJsonBody();
+        $accountIds = array_values(array_unique(array_filter(
+            is_array($body['accountIds'] ?? null) ? $body['accountIds'] : [],
+            static fn($v) => is_string($v) && trim($v) !== ''
+        )));
+
+        if (empty($accountIds)) {
+            XDriverHttp::json(['error' => '適用対象のアカウントを1件以上選択してください。'], 400);
+        }
+
+        $sets = [];
+        $vals = [];
+
+        if (!empty($body['applyPostingApiProvider']) && in_array($body['postingApiProvider'] ?? '', ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)) {
+            $sets[] = '`postingApiProvider` = ?';
+            $vals[] = (string)$body['postingApiProvider'];
+        }
+        if (!empty($body['applyNormalPostOrder']) && in_array($body['normalPostOrder'] ?? '', ['SEQUENTIAL', 'RANDOM'], true)) {
+            $sets[] = '`normalPostOrder` = ?';
+            $vals[] = (string)$body['normalPostOrder'];
+        }
+        if (!empty($body['applyNormalPostFluctuation']) && isset($body['normalPostFluctuation']) && is_numeric($body['normalPostFluctuation'])) {
+            $fluct = max(0, min(60, (int)$body['normalPostFluctuation']));
+            $sets[] = '`normalPostFluctuation` = ?';
+            $vals[] = $fluct;
+        }
+
+        // Phase 8-38: Bulk auto-post ON/OFF — modifies ONLY `normalPostEnabled`, NEVER `isActive`!
+        $bulkMode = (string)($body['bulkAutoPostMode'] ?? 'NO_CHANGE');
+        if ($bulkMode === 'ON' || $bulkMode === 'OFF') {
+            $sets[] = '`normalPostEnabled` = ?';
+            $vals[] = $bulkMode === 'ON' ? 1 : 0;
+        }
+
+        if (empty($sets)) {
+            XDriverHttp::json(['error' => '一括適用する設定項目を1つ以上選択してください。'], 400);
+        }
+
+        $sets[] = '`updatedAt` = ?';
+        $vals[] = XDriverHttp::nowUtcDb();
+
+        $ph = implode(',', array_fill(0, count($accountIds), '?'));
+        $ownStmt = $pdo->prepare("SELECT `id`, `handle` FROM `XAccount` WHERE `userId` = ? AND `id` IN ({$ph})");
+        $ownStmt->execute(array_merge([$userId], $accountIds));
+        $ownedRows = $ownStmt->fetchAll();
+
+        if (empty($ownedRows)) {
+            XDriverHttp::json(['error' => '対象アカウントの所有権を確認できませんでした。'], 403);
+        }
+
+        $ownedIds = array_column($ownedRows, 'id');
+        $ownedPh = implode(',', array_fill(0, count($ownedIds), '?'));
+        $sql = 'UPDATE `XAccount` SET ' . implode(', ', $sets) . " WHERE `userId` = ? AND `id` IN ({$ownedPh})";
+        $pdo->prepare($sql)->execute(array_merge($vals, [$userId], $ownedIds));
+
+        XDriverHttp::json([
+            'success' => true,
+            'updatedCount' => count($ownedIds),
+            'failedCount' => count($accountIds) - count($ownedIds),
+            'updatedAccountIds' => $ownedIds,
+        ]);
+    }
+}
