@@ -15,11 +15,12 @@ export class DecryptionError extends Error {
  * Prioritizes BYOK_ENCRYPTION_KEY, with fallback to ENCRYPTION_KEY and NEXTAUTH_SECRET.
  */
 export function getMasterKey(customSecret?: string): Buffer {
-  const secret =
+  const rawSecret =
     customSecret ||
     process.env.BYOK_ENCRYPTION_KEY ||
     process.env.ENCRYPTION_KEY ||
     process.env.NEXTAUTH_SECRET;
+  const secret = typeof rawSecret === "string" ? rawSecret.trim() : "";
 
   if (!secret) {
     if (process.env.NODE_ENV === "production") {

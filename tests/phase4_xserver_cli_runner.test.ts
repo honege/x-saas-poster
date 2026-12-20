@@ -5,6 +5,7 @@ import {
   runVerifyRuntime,
   executeCli,
 } from '../scripts/xserver-cli-runner';
+import { encryptSecret, decryptSecret } from '../src/lib/crypto';
 
 test('parseCliArgs parses valid modes and options', () => {
   const w = parseCliArgs(['--mode=worker', '--limit=10', '--force-catchup=1']);
@@ -53,4 +54,12 @@ test('executeCli fails closed with zero-DB fast-exit when X_API_DISPATCH_ENABLED
     if (prevScoped === undefined) delete process.env.X_SCOPED_STOCK_DISPATCH_ENABLED;
     else process.env.X_SCOPED_STOCK_DISPATCH_ENABLED = prevScoped;
   }
+});
+
+test('crypto getMasterKey trims trailing CR/LF/whitespace identically to PHP XDriverCrypto', () => {
+  const baseKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const enc = encryptSecret('byok-sample-secret', baseKey);
+  assert.equal(decryptSecret(enc, baseKey + '\r'), 'byok-sample-secret');
+  assert.equal(decryptSecret(enc, baseKey + '\r\n'), 'byok-sample-secret');
+  assert.equal(decryptSecret(enc, '  ' + baseKey + '  '), 'byok-sample-secret');
 });

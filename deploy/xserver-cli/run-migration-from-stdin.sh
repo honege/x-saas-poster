@@ -50,7 +50,7 @@ const dbUrl = `mysql://${encodeURIComponent(cfg.dbUser)}:${encodedPass}@${cfg.db
   }
 
   const envPath = "/home/tkdzap/apps/x-driver/.env";
-  let envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+  let envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8").replace(/\r\n?/g, "\n") : "";
   const upsert = (k, v) => {
     const line = `${k}="${String(v).replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
     const re = new RegExp(`^${k}=.*$`, "m");

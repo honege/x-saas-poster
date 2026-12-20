@@ -76,7 +76,7 @@ chmod 600 "$ENV_FILE"
 # Safely update DATABASE_URL (and optional R2 keys) in-place via Node (no shell escaping issues)
 ENV_FILE="$ENV_FILE" NEW_DB_URL="$NEW_DB_URL" R2_AK="$R2_AK" R2_SK="$R2_SK" "$NODE_BIN" -e '
 const fs = require("fs");
-let text = fs.readFileSync(process.env.ENV_FILE, "utf8");
+let text = fs.readFileSync(process.env.ENV_FILE, "utf8").replace(/\r\n?/g, "\n");
 const upsert = (key, val) => {
   const line = `${key}="${val.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
   const re = new RegExp(`^${key}=.*$`, "m");
