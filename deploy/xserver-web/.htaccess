@@ -13,8 +13,8 @@ DirectoryIndex index.html index.php
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
 
-# Block direct access to hidden files, .env, backup files
-<FilesMatch "^\.|(\.env|\.sql|\.log|\.bak)$">
+# Block direct access to sensitive dotfiles and backup files (while allowing /.well-known/acme-challenge/)
+<FilesMatch "^(\.ht|\.env|\.git|\.user\.ini)|(\.sql|\.log|\.bak)$">
   Require all denied
 </FilesMatch>
 

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ini_set('display_errors', '0');
 
 /**
  * X-Driver PHP 8.3 Management API Front Controller for Xserver Standard.

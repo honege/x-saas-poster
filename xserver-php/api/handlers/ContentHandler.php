@@ -100,11 +100,16 @@ final class XDriverContentHandler
                 'items' => $rows,
                 'page' => $page,
                 'pageSize' => $pageSize,
-                'totalCount' => $totalCount,
+                'totalCount' => $filteredCount,
                 'pendingCount' => $pendingCount,
                 'postedCount' => $postedCount,
                 'filteredCount' => $filteredCount,
                 'totalPages' => $totalPages,
+                'counts' => [
+                    'total' => $totalCount,
+                    'pending' => $pendingCount,
+                    'posted' => $postedCount,
+                ],
             ]);
         }
 

@@ -103,7 +103,22 @@ export async function dispatchFixedApiAction(
     case 'x-fetch-url': {
       const url = String(payload.url || '').trim();
       if (!url) return { status: 400, body: { error: 'X (Twitter) 投稿のURLを入力してください。' } };
-      const result = await fetchXPost(url);
+      let result;
+      try {
+        result = await fetchXPost(url);
+      } catch (err: any) {
+        const code = String(err?.code || 'FETCH_ERROR');
+        const st =
+          code === 'INVALID_DOMAIN' || code === 'INVALID_INPUT' || code === 'INVALID_POST_ID' || code === 'URL_PARSE_ERROR'
+            ? 400
+            : code === 'POST_NOT_FOUND'
+              ? 404
+              : 500;
+        return {
+          status: st,
+          body: { success: false, error: err?.message || 'X投稿の取得に失敗しました。', errorCode: code },
+        };
+      }
       if (!result.success || !result.data) {
         return {
           status: 404,
@@ -147,7 +162,17 @@ export async function dispatchFixedApiAction(
     case 'threads-fetch-url': {
       const url = String(payload.url || '').trim();
       if (!url) return { status: 400, body: { error: 'Threads投稿のURLを入力してください。' } };
-      const result = await fetchThreadsPost(url);
+      let result;
+      try {
+        result = await fetchThreadsPost(url);
+      } catch (err: any) {
+        const msg = String(err?.message || 'Threads投稿の取得に失敗しました。');
+        const st = msg.startsWith('URL_INVALID') || msg.includes('URL') ? 400 : 422;
+        return {
+          status: st,
+          body: { success: false, error: msg },
+        };
+      }
       if (!result.success || !result.data) {
         return {
           status: 404,
