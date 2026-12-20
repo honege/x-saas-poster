@@ -19,11 +19,10 @@ echo "DB Name : tkdzap_xdriver"
 echo "DB User : tkdzap_xdriver"
 echo ""
 
-read -r -p "Xserver MySQL Host (e.g. mysql10032.xserver.jp or localhost): " DB_HOST
+read -r -p "Xserver MySQL Host [mysql10034.xserver.jp]: " DB_HOST
 DB_HOST="${DB_HOST// /}"
 if [ -z "$DB_HOST" ]; then
-  echo "[ERROR] MySQL Host is required." >&2
-  exit 1
+  DB_HOST="mysql10034.xserver.jp"
 fi
 
 read -r -s -p "DB Password for tkdzap_xdriver (input hidden): " DB_PASS

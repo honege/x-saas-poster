@@ -343,11 +343,16 @@ final class XDriverContentHandler
                 'jobType' => (string)$j['jobType'],
                 'status' => (string)$j['status'],
                 'scheduledAt' => XDriverHttp::toIsoUtc((string)$j['scheduledAt']),
-                'payloadSnapshot' => $j['payloadSnapshot'] ?? null,
+                'publishedAt' => XDriverHttp::toIsoUtc($j['publishedAt'] ?? null),
+                'payload' => isset($j['payload']) && is_string($j['payload'])
+                    ? (json_decode($j['payload'], true) ?? $j['payload'])
+                    : ($j['payload'] ?? null),
                 'idempotencyKey' => (string)$j['idempotencyKey'],
                 'publishedTweetId' => $j['publishedTweetId'] ?? null,
-                'lastError' => $j['lastError'] ?? null,
+                'errorCode' => $j['errorCode'] ?? null,
+                'errorMessage' => $j['errorMessage'] ?? null,
                 'attemptCount' => (int)($j['attemptCount'] ?? 0),
+                'maxAttempts' => (int)($j['maxAttempts'] ?? 3),
                 'createdAt' => XDriverHttp::toIsoUtc((string)$j['createdAt']),
                 'updatedAt' => XDriverHttp::toIsoUtc((string)$j['updatedAt']),
             ], $stmt->fetchAll());
@@ -404,8 +409,10 @@ final class XDriverContentHandler
             'originalPostId' => $l['originalPostId'] ?? null,
             'newPostId' => $l['newPostId'] ?? null,
             'status' => (string)$l['status'],
-            'errorMessage' => $l['errorMessage'] ?? null,
+            'apiProvider' => $l['apiProvider'] ?? 'OFFICIAL',
+            'apiCostUsd' => isset($l['apiCostUsd']) ? (float)$l['apiCostUsd'] : null,
             'replyContent' => $l['replyContent'] ?? null,
+            'replyMediaUrls' => $l['replyMediaUrls'] ?? null,
             'replyPosted' => (bool)($l['replyPosted'] ?? false),
             'createdAt' => XDriverHttp::toIsoUtc((string)$l['createdAt']),
         ], $stmt->fetchAll());
@@ -456,7 +463,7 @@ final class XDriverContentHandler
         if (!empty($numericIds)) {
             $jPh = implode(',', array_fill(0, count($numericIds), '?'));
             $jStmt = $pdo->prepare(
-                "SELECT `id`, `publishedTweetId`, `payloadSnapshot`, `jobType`
+                "SELECT `id`, `publishedTweetId`, `payload`, `jobType`
                  FROM `PostJob` WHERE `xAccountId` = ? AND `publishedTweetId` IN ({$jPh})"
             );
             $jStmt->execute(array_merge([$accountId], $numericIds));
@@ -473,8 +480,8 @@ final class XDriverContentHandler
                 continue;
             }
             $job = $jobByTweet[$pid] ?? null;
-            $snap = ($job && !empty($job['payloadSnapshot']))
-                ? json_decode((string)$job['payloadSnapshot'], true)
+            $snap = ($job && !empty($job['payload']))
+                ? json_decode((string)$job['payload'], true)
                 : null;
             $text = is_array($snap)
                 ? (string)($snap['text'] ?? $snap['content'] ?? $snap['commentText'] ?? '')
@@ -588,9 +595,10 @@ final class XDriverContentHandler
             $handle = str_starts_with($rawHandle, '@') ? $rawHandle : '@' . $rawHandle;
             $id = XDriverHttp::uuidv4();
             $now = XDriverHttp::nowUtcDb();
-            $pdo->prepare('INSERT INTO `TargetAccount` (`id`, `xAccountId`, `handle`, `isActive`, `createdAt`) VALUES (?, ?, ?, 1, ?)')
-                ->execute([$id, $accountId, $handle, $now]);
-            XDriverHttp::json(['id' => $id, 'xAccountId' => $accountId, 'handle' => $handle, 'isActive' => true, 'createdAt' => XDriverHttp::toIsoUtc($now)], 201);
+            $minLikes = max(0, (int)($body['minLikesFilter'] ?? 0));
+            $pdo->prepare('INSERT INTO `TargetAccount` (`id`, `xAccountId`, `handle`, `minLikesFilter`, `isActive`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, 1, ?, ?)')
+                ->execute([$id, $accountId, $handle, $minLikes, $now, $now]);
+            XDriverHttp::json(['id' => $id, 'xAccountId' => $accountId, 'handle' => $handle, 'minLikesFilter' => $minLikes, 'isActive' => true, 'createdAt' => XDriverHttp::toIsoUtc($now), 'updatedAt' => XDriverHttp::toIsoUtc($now)], 201);
         }
         if ($method === 'PATCH' && $targetId !== null) {
             $body = XDriverHttp::readJsonBody();

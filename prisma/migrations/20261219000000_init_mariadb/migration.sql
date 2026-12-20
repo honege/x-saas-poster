@@ -20,7 +20,7 @@ CREATE TABLE `User` (
     UNIQUE INDEX `User_stripeCustomerId_key`(`stripeCustomerId`),
     UNIQUE INDEX `User_stripeSubscriptionId_key`(`stripeSubscriptionId`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `Account` (
@@ -40,7 +40,7 @@ CREATE TABLE `Account` (
     INDEX `Account_userId_idx`(`userId`),
     UNIQUE INDEX `Account_provider_providerAccountId_key`(`provider`, `providerAccountId`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `Session` (
@@ -52,7 +52,7 @@ CREATE TABLE `Session` (
     UNIQUE INDEX `Session_sessionToken_key`(`sessionToken`),
     INDEX `Session_userId_idx`(`userId`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `VerificationToken` (
@@ -62,7 +62,7 @@ CREATE TABLE `VerificationToken` (
 
     UNIQUE INDEX `VerificationToken_token_key`(`token`),
     UNIQUE INDEX `VerificationToken_identifier_token_key`(`identifier`, `token`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `XAccount` (
@@ -107,7 +107,7 @@ CREATE TABLE `XAccount` (
     INDEX `XAccount_isActive_normalPostEnabled_idx`(`isActive`, `normalPostEnabled`),
     INDEX `XAccount_isActive_autoReplyEnabled_idx`(`isActive`, `autoReplyEnabled`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `PostJob` (
@@ -138,7 +138,7 @@ CREATE TABLE `PostJob` (
     INDEX `PostJob_xAccountId_status_idx`(`xAccountId`, `status`),
     INDEX `PostJob_xAccountId_publishedTweetId_idx`(`xAccountId`, `publishedTweetId`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `NormalPostStock` (
@@ -153,7 +153,7 @@ CREATE TABLE `NormalPostStock` (
 
     INDEX `NormalPostStock_xAccountId_isPosted_createdAt_idx`(`xAccountId`, `isPosted`, `createdAt`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `CommentStock` (
@@ -165,7 +165,7 @@ CREATE TABLE `CommentStock` (
 
     INDEX `CommentStock_xAccountId_isActive_idx`(`xAccountId`, `isActive`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `TargetAccount` (
@@ -180,7 +180,7 @@ CREATE TABLE `TargetAccount` (
 
     INDEX `TargetAccount_xAccountId_isActive_idx`(`xAccountId`, `isActive`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `PostLog` (
@@ -201,7 +201,7 @@ CREATE TABLE `PostLog` (
     INDEX `PostLog_xAccountId_createdAt_idx`(`xAccountId`, `createdAt`),
     INDEX `PostLog_postType_status_replyPosted_xAccountId_idx`(`postType`, `status`, `replyPosted`, `xAccountId`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
 CREATE TABLE `TargetTweetStock` (
@@ -215,7 +215,7 @@ CREATE TABLE `TargetTweetStock` (
 
     INDEX `TargetTweetStock_xAccountId_isQuoted_idx`(`xAccountId`, `isQuoted`),
     PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- AddForeignKey
 ALTER TABLE `Account` ADD CONSTRAINT `Account_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;

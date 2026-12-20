@@ -53,21 +53,19 @@ final class XDriverAccountsHandler
 
         $ins = $pdo->prepare(
             'INSERT INTO `XAccount`
-             (`id`, `userId`, `handle`, `name`, `apiKey`, `apiSecret`, `accessToken`, `accessSecret`, `bearerToken`,
+             (`id`, `userId`, `handle`, `apiKey`, `apiSecret`, `accessToken`, `accessSecret`,
               `isActive`, `normalPostEnabled`, `postingApiProvider`, `normalPostOrder`, `normalPostFluctuation`,
               `dailyApiLimit`, `createdAt`, `updatedAt`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 15, 45, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 15, 45, ?, ?)'
         );
         $ins->execute([
             $id,
             $userId,
             $handle,
-            trim((string)($body['name'] ?? '')) ?: null,
             $enc($body['apiKey'] ?? null),
             $enc($body['apiSecret'] ?? null),
             $enc($body['accessToken'] ?? null),
             $enc($body['accessSecret'] ?? null),
-            $enc($body['bearerToken'] ?? null),
             in_array($body['postingApiProvider'] ?? 'OFFICIAL', ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)
                 ? (string)$body['postingApiProvider'] : 'OFFICIAL',
             'SEQUENTIAL',
@@ -271,16 +269,17 @@ final class XDriverAccountsHandler
             $sets[] = '`replyMediaUrl` = ?';
             $vals[] = $body['replyMediaUrl'] === null ? null : (string)$body['replyMediaUrl'];
         }
-        if (array_key_exists('scheduleConfig', $body)) {
-            $sc = is_string($body['scheduleConfig'])
-                ? $body['scheduleConfig']
-                : json_encode($body['scheduleConfig'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $sets[] = '`scheduleConfig` = ?';
+        if (array_key_exists('scheduleSlots', $body) || array_key_exists('scheduleConfig', $body)) {
+            $rawSlots = array_key_exists('scheduleSlots', $body) ? $body['scheduleSlots'] : $body['scheduleConfig'];
+            $sc = is_string($rawSlots)
+                ? $rawSlots
+                : json_encode($rawSlots, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $sets[] = '`scheduleSlots` = ?';
             $vals[] = $sc;
         }
 
         // Encrypted credential fields: NEVER overwrite with empty string unless explicitly requested!
-        $encFields = ['apiKey', 'apiSecret', 'accessToken', 'accessSecret', 'bearerToken', 'lineNotifyToken', 'twitterApisApiKey', 'twitterApiIoApiKey'];
+        $encFields = ['apiKey', 'apiSecret', 'accessToken', 'accessSecret', 'lineNotifyToken', 'twitterApisApiKey', 'twitterApiIoApiKey'];
         foreach ($encFields as $f) {
             if (isset($body[$f]) && is_string($body[$f]) && trim($body[$f]) !== '') {
                 $sets[] = "`{$f}` = ?";
@@ -298,7 +297,7 @@ final class XDriverAccountsHandler
         }
 
         // Sync schedule via fixed Node CLI bridge only when dispatch is enabled AND schedule/ON-OFF changed
-        $scheduleTouched = array_key_exists('scheduleConfig', $body) || array_key_exists('normalPostEnabled', $body);
+        $scheduleTouched = array_key_exists('scheduleSlots', $body) || array_key_exists('scheduleConfig', $body) || array_key_exists('normalPostEnabled', $body);
         $syncStatus = null;
         if ($scheduleTouched && XDriverDb::isXDispatchEnabled()) {
             $syncRes = XDriverNodeCliBridge::invoke('sync-schedule', [
@@ -414,29 +413,29 @@ final class XDriverAccountsHandler
 
         if ($method === 'GET') {
             $parsed = null;
-            if (!empty($acc['scheduleConfig'])) {
-                $parsed = json_decode((string)$acc['scheduleConfig'], true);
+            if (!empty($acc['scheduleSlots'])) {
+                $parsed = json_decode((string)$acc['scheduleSlots'], true);
             }
             XDriverHttp::json([
-                'scheduleConfig' => $acc['scheduleConfig'] ?? null,
-                'parsed' => $parsed,
+                'scheduleSlots' => $acc['scheduleSlots'] ?? null,
+                'slots' => $parsed ?? [],
                 'normalPostFluctuation' => (int)($acc['normalPostFluctuation'] ?? 15),
                 'normalPostOrder' => (string)($acc['normalPostOrder'] ?? 'SEQUENTIAL'),
             ]);
         }
 
         $body = XDriverHttp::readJsonBody();
-        $scRaw = $body['scheduleConfig'] ?? $body['slots'] ?? $body;
+        $scRaw = $body['scheduleSlots'] ?? $body['slots'] ?? $body['scheduleConfig'] ?? $body;
         $scStr = is_string($scRaw) ? $scRaw : json_encode($scRaw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        $pdo->prepare('UPDATE `XAccount` SET `scheduleConfig` = ?, `updatedAt` = ? WHERE `id` = ? AND `userId` = ?')
+        $pdo->prepare('UPDATE `XAccount` SET `scheduleSlots` = ?, `updatedAt` = ? WHERE `id` = ? AND `userId` = ?')
             ->execute([$scStr, XDriverHttp::nowUtcDb(), $accountId, $userId]);
 
         $syncRes = null;
         if (XDriverDb::isXDispatchEnabled()) {
             $syncRes = XDriverNodeCliBridge::invoke('sync-schedule', ['userId' => $userId, 'accountId' => $accountId])['body'];
         }
-        XDriverHttp::json(['success' => true, 'scheduleConfig' => $scStr, 'scheduleSync' => $syncRes]);
+        XDriverHttp::json(['success' => true, 'scheduleSlots' => $scStr, 'scheduleSync' => $syncRes]);
     }
 
     public static function replySettings(PDO $pdo, array $user, string $accountId, string $method): void

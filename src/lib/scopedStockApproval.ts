@@ -329,15 +329,20 @@ export async function acquireScopedStockReservation(params: {
   const { prisma, xAccountId, stockId, jobId, slotScope, tokenHash } = params;
 
   return await prisma.$transaction(async (tx: any) => {
-    // 1. MariaDB 10.5+ advisory lock via GET_LOCK(name, 0) (non-blocking)
+    // 1. MySQL 5.7+ / MariaDB 10.5+ advisory lock via GET_LOCK(name, 0) (<= 64 chars required by MySQL 5.7)
     const acquiredLocks: string[] = [];
+    const normalizeLockName = (raw: string): string =>
+      raw.length <= 64
+        ? raw
+        : `xd_${crypto.createHash("sha256").update(raw).digest("hex").slice(0, 48)}`;
     const acquireMariaLock = async (lockName: string): Promise<boolean> => {
       if (typeof tx.$queryRaw !== "function") return true;
+      const safeName = normalizeLockName(lockName);
       try {
-        const res = await tx.$queryRaw`SELECT GET_LOCK(${lockName.slice(0, 64)}, 0) AS acquired`;
+        const res = await tx.$queryRaw`SELECT GET_LOCK(${safeName}, 0) AS acquired`;
         const val = Array.isArray(res) && res.length > 0 ? Number(res[0].acquired) : 1;
         if (val === 0) return false;
-        acquiredLocks.push(lockName.slice(0, 64));
+        acquiredLocks.push(safeName);
         return true;
       } catch {
         return true; // Mock environment fallback

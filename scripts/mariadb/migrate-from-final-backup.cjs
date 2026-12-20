@@ -1,6 +1,8 @@
 /**
- * X-Driver Phase 3: Lossless Migration from Encrypted Phase 2 Final Backup into MariaDB 10.5+ / 10.11+
- * - Strictly reads ONLY from the frozen Phase 2 encrypted backup (ZERO access to production Supabase!)
+ * X-Driver Phase 3/5: Lossless Migration from Encrypted Phase 2 Final Backup into MySQL 5.7+ / MariaDB 10.5+
+ * - Reads strictly from the frozen Phase 2 encrypted backup (ZERO access to production Supabase!)
+ * - Supports both CLI flags (`--backup=<path> --key-file=<path>`) and env vars (`XDRIVER_BACKUP_DIR`, `XDRIVER_BACKUP_KEY_PATH`)
+ * - Refuses to overwrite non-empty target tables unless `--allow-overwrite-isolated-test` is explicitly specified
  * - Preserves exact UUIDs, DATETIME(3) UTC, JSON payloads, NULLs, booleans, ENUMs, string Post IDs,
  *   idempotencyKey uniqueness, and AES-256-GCM enc:v1: auth ciphertexts.
  * - Verifies row counts, 0 FK orphans, Post ID string precision, and 37/37 BYOK decryption after import.
@@ -11,15 +13,25 @@ const path = require("path");
 const crypto = require("crypto");
 const mysql = require("mysql2/promise");
 
+function parseArg(prefix) {
+  const hit = process.argv.slice(2).find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length).trim() : "";
+}
+
+const CLI_BACKUP_FILE = parseArg("--backup=");
+const CLI_KEY_FILE = parseArg("--key-file=");
+const ALLOW_OVERWRITE = process.argv.slice(2).includes("--allow-overwrite-isolated-test");
+
 const BACKUP_DIR =
   process.env.XDRIVER_BACKUP_DIR ||
   "C:\\kaihatu2026.3\\_migration_backups\\x-driver\\20261219_final_stop";
 const KEY_PATH =
+  CLI_KEY_FILE ||
   process.env.XDRIVER_BACKUP_KEY_PATH ||
   "C:\\Users\\Owner\\.xdriver_migration_keys\\20261219\\BACKUP_DECRYPTION_KEY_LOCAL_ONLY.key";
 
-const MARIADB_URL = process.env.DATABASE_URL;
-if (!MARIADB_URL) {
+const DB_URL = process.env.DATABASE_URL;
+if (!DB_URL) {
   console.error("ERROR: DATABASE_URL (mysql://...) is required.");
   process.exit(1);
 }
@@ -58,11 +70,10 @@ function decryptArchive(encPath, keyHex) {
   return JSON.parse(plain.toString("utf8"));
 }
 
-function toMariaDbDateTime(isoVal) {
+function toMySqlDateTime(isoVal) {
   if (isoVal === null || isoVal === undefined) return null;
   const d = new Date(isoVal);
   if (Number.isNaN(d.getTime())) return isoVal;
-  // Format as YYYY-MM-DD HH:MM:SS.mmm in UTC
   return d.toISOString().replace("T", " ").replace("Z", "");
 }
 
@@ -71,7 +82,7 @@ function tryDecryptByok(cipherText, byokSecret) {
     return null;
   }
   try {
-    const key = crypto.createHash("sha256").update(byokSecret).digest();
+    const key = crypto.createHash("sha256").update(byokSecret.trim()).digest();
     const [ivHex, tagHex, encHex] = cipherText.slice("enc:v1:".length).split(":");
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
     decipher.setAuthTag(Buffer.from(tagHex, "hex"));
@@ -84,23 +95,31 @@ function tryDecryptByok(cipherText, byokSecret) {
 
 async function main() {
   const keyHex = fs.readFileSync(KEY_PATH, "utf8").trim();
-  const mariaArchivePath = path.join(
-    BACKUP_DIR,
-    "encrypted",
-    "xdriver_mariadb_ready_20261219_final.json.enc.json"
-  );
-  const envArchivePath = path.join(
-    BACKUP_DIR,
-    "encrypted",
-    "xdriver_envs_and_byok_key_20261219_final.json.enc.json"
-  );
+  const archivePath =
+    CLI_BACKUP_FILE ||
+    path.join(BACKUP_DIR, "encrypted", "xdriver_mariadb_ready_20261219_final.json.enc.json");
 
-  const exportData = decryptArchive(mariaArchivePath, keyHex);
-  const envBundle = decryptArchive(envArchivePath, keyHex);
-  const byokSecret = envBundle["BYOK_ENCRYPTION_KEY_PRODUCTION"] || "";
+  const exportData = decryptArchive(archivePath, keyHex);
+
+  // Resolve BYOK key from process.env first (Xserver .env), or fallback to encrypted env bundle
+  let byokSecret = (process.env.BYOK_ENCRYPTION_KEY || "").trim();
+  if (!byokSecret) {
+    const envArchivePath = path.join(
+      BACKUP_DIR,
+      "encrypted",
+      "xdriver_envs_and_byok_key_20261219_final.json.enc.json"
+    );
+    if (fs.existsSync(envArchivePath)) {
+      const envBundle = decryptArchive(envArchivePath, keyHex);
+      byokSecret = String(envBundle["BYOK_ENCRYPTION_KEY_PRODUCTION"] || "").trim();
+    }
+  }
+  if (!byokSecret) {
+    throw new Error("BYOK_ENCRYPTION_KEY is required in env for 37/37 post-import verification.");
+  }
 
   const conn = await mysql.createConnection({
-    uri: MARIADB_URL,
+    uri: DB_URL,
     timezone: "Z",
     multipleStatements: false,
   });
@@ -108,13 +127,27 @@ async function main() {
   await conn.execute("SET time_zone = '+00:00'");
   await conn.execute("SET NAMES utf8mb4");
 
+  // Safety guard: Verify target tables are empty before writing (unless isolated overwrite flag set)
+  let existingRowTotal = 0;
+  for (const t of BUSINESS_TABLES) {
+    const [r] = await conn.execute(`SELECT COUNT(*) AS cnt FROM \`${t}\``);
+    existingRowTotal += Number(r[0].cnt);
+  }
+  if (existingRowTotal > 0 && !ALLOW_OVERWRITE) {
+    await conn.end();
+    throw new Error(
+      `ABORT: Target database already contains ${existingRowTotal} business rows. Refusing to overwrite without --allow-overwrite-isolated-test.`
+    );
+  }
+
   const importSummary = [];
 
   await conn.beginTransaction();
   try {
-    // Clear existing rows in reverse FK order for idempotent re-run in isolated test DB
-    for (const t of [...BUSINESS_TABLES].reverse()) {
-      await conn.execute(`DELETE FROM \`${t}\``);
+    if (ALLOW_OVERWRITE && existingRowTotal > 0) {
+      for (const t of [...BUSINESS_TABLES].reverse()) {
+        await conn.execute(`DELETE FROM \`${t}\``);
+      }
     }
 
     for (const table of BUSINESS_TABLES) {
@@ -133,7 +166,7 @@ async function main() {
             const v = row[c.name];
             if (v === null || v === undefined) return null;
             if (c.dataType && c.dataType.startsWith("timestamp")) {
-              return toMariaDbDateTime(v);
+              return toMySqlDateTime(v);
             }
             if (c.udtName === "jsonb" || c.udtName === "json") {
               return typeof v === "string" ? v : JSON.stringify(v);
@@ -152,7 +185,7 @@ async function main() {
       importSummary.push({
         table,
         expectedCount: rows.length,
-        mariaDbCount: insertedCnt,
+        restoredCount: insertedCnt,
         match: insertedCnt === rows.length,
       });
     }
@@ -163,29 +196,25 @@ async function main() {
     throw err;
   }
 
-  // Post-migration verification inside MariaDB
-  const [verRow] = await conn.execute("SELECT VERSION() AS v");
+  // Post-migration verification inside MySQL 5.7+ / MariaDB
+  const [[verRow]] = await conn.execute("SELECT VERSION() AS v, DATABASE() AS db");
 
-  // 1. FK integrity check (0 orphans)
-  const [orphanRows] = await conn.execute(`
+  const [[o]] = await conn.execute(`
     SELECT
-      (SELECT COUNT(*) FROM XAccount x LEFT JOIN User u ON u.id = x.userId WHERE u.id IS NULL) AS a,
-      (SELECT COUNT(*) FROM NormalPostStock s LEFT JOIN XAccount x ON x.id = s.xAccountId WHERE x.id IS NULL) AS b,
-      (SELECT COUNT(*) FROM PostJob j LEFT JOIN XAccount x ON x.id = j.xAccountId WHERE x.id IS NULL) AS c,
-      (SELECT COUNT(*) FROM PostLog l LEFT JOIN XAccount x ON x.id = l.xAccountId WHERE x.id IS NULL) AS d,
-      (SELECT COUNT(*) FROM TargetAccount t LEFT JOIN XAccount x ON x.id = t.xAccountId WHERE x.id IS NULL) AS e
+      (SELECT COUNT(*) FROM \`XAccount\` x LEFT JOIN \`User\` u ON u.\`id\` = x.\`userId\` WHERE u.\`id\` IS NULL) AS a,
+      (SELECT COUNT(*) FROM \`NormalPostStock\` s LEFT JOIN \`XAccount\` x ON x.\`id\` = s.\`xAccountId\` WHERE x.\`id\` IS NULL) AS b,
+      (SELECT COUNT(*) FROM \`PostJob\` j LEFT JOIN \`XAccount\` x ON x.\`id\` = j.\`xAccountId\` WHERE x.\`id\` IS NULL) AS c,
+      (SELECT COUNT(*) FROM \`PostLog\` l LEFT JOIN \`XAccount\` x ON x.\`id\` = l.\`xAccountId\` WHERE x.\`id\` IS NULL) AS d,
+      (SELECT COUNT(*) FROM \`TargetAccount\` t LEFT JOIN \`XAccount\` x ON x.\`id\` = t.\`xAccountId\` WHERE x.\`id\` IS NULL) AS e
   `);
-  const o = orphanRows[0];
   const fkOrphans = Number(o.a) + Number(o.b) + Number(o.c) + Number(o.d) + Number(o.e);
 
-  // 2. idempotencyKey uniqueness
-  const [idemRows] = await conn.execute(
-    "SELECT COUNT(*) AS total, COUNT(DISTINCT idempotencyKey) AS uniq FROM PostJob"
+  const [[idemRow]] = await conn.execute(
+    "SELECT COUNT(*) AS total, COUNT(DISTINCT `idempotencyKey`) AS uniq FROM `PostJob`"
   );
 
-  // 3. Post ID string precision (compare exact PostLog.newPostId set vs backup)
   const [postIdRows] = await conn.execute(
-    "SELECT id, newPostId FROM PostLog WHERE newPostId IS NOT NULL ORDER BY id"
+    "SELECT `id`, `newPostId` FROM `PostLog` WHERE `newPostId` IS NOT NULL ORDER BY `id`"
   );
   const expectedPostIds = new Map(
     exportData.tables["PostLog"].rows
@@ -199,102 +228,62 @@ async function main() {
     }
   }
 
-  // 4. 37/37 BYOK decryption inside MariaDB (ZERO plaintext printed!)
-  const [xAccRows] = await conn.execute(
-    "SELECT handle, apiKey, apiSecret, accessToken, accessSecret, twitterApisApiKey, twitterApiIoApiKey, lineNotifyToken FROM XAccount"
+  // Verify 37/37 BYOK encrypted credentials decrypt cleanly (NEVER log plaintext)
+  const [userEncRows] = await conn.execute(
+    "SELECT `globalTwitterApisApiKey`, `globalTwitterApiIoApiKey` FROM `User`"
   );
-  const [userRows] = await conn.execute(
-    "SELECT id, globalTwitterApisApiKey, globalTwitterApiIoApiKey FROM User"
+  const [xaEncRows] = await conn.execute(
+    "SELECT `apiKey`, `apiSecret`, `accessToken`, `accessSecret`, `twitterApisApiKey`, `twitterApiIoApiKey`, `lineNotifyToken` FROM `XAccount`"
   );
+  let byokTotal = 0;
   let byokOk = 0;
   let byokFail = 0;
-  for (const r of xAccRows) {
-    for (const f of [
-      "apiKey",
-      "apiSecret",
-      "accessToken",
-      "accessSecret",
-      "twitterApisApiKey",
-      "twitterApiIoApiKey",
-      "lineNotifyToken",
-    ]) {
-      const res = tryDecryptByok(r[f], byokSecret);
-      if (res === true) byokOk++;
-      else if (res === false) byokFail++;
+  for (const r of [...userEncRows, ...xaEncRows]) {
+    for (const val of Object.values(r)) {
+      const res = tryDecryptByok(val, byokSecret);
+      if (res === true) {
+        byokTotal++;
+        byokOk++;
+      } else if (res === false) {
+        byokTotal++;
+        byokFail++;
+      }
     }
-  }
-  for (const r of userRows) {
-    for (const f of ["globalTwitterApisApiKey", "globalTwitterApiIoApiKey"]) {
-      const res = tryDecryptByok(r[f], byokSecret);
-      if (res === true) byokOk++;
-      else if (res === false) byokFail++;
-    }
-  }
-
-  // 5. EXPLAIN query plans on key MariaDB indexes!
-  const explainQueries = [
-    {
-      name: "Worker O(1) due PENDING check",
-      sql: "EXPLAIN SELECT id FROM PostJob WHERE status = 'PENDING' AND scheduledAt <= UTC_TIMESTAMP(3) LIMIT 1",
-    },
-    {
-      name: "Worker stale PROCESSING check",
-      sql: "EXPLAIN SELECT id FROM PostJob WHERE status = 'PROCESSING' AND lockedAt <= UTC_TIMESTAMP(3) LIMIT 1",
-    },
-    {
-      name: "Auto-Reply pending CSV self-reply check",
-      sql: "EXPLAIN SELECT id, xAccountId FROM PostLog WHERE postType = 'NORMAL_POST' AND status = 'SUCCESS' AND replyPosted = 0 LIMIT 50",
-    },
-    {
-      name: "Active ON accounts filter",
-      sql: "EXPLAIN SELECT id FROM XAccount WHERE isActive = 1 AND normalPostEnabled = 1",
-    },
-    {
-      name: "Stock pagination by account & isPosted",
-      sql: "EXPLAIN SELECT id, content FROM NormalPostStock WHERE xAccountId = 'dummy' AND isPosted = 0 ORDER BY createdAt ASC LIMIT 5",
-    },
-    {
-      name: "Timeline batch PostJob lookup",
-      sql: "EXPLAIN SELECT id, publishedTweetId FROM PostJob WHERE xAccountId = 'dummy' AND publishedTweetId IN ('2130952581606228109')",
-    },
-  ];
-  const explainResults = [];
-  for (const q of explainQueries) {
-    const [rows] = await conn.execute(q.sql);
-    explainResults.push({
-      name: q.name,
-      type: rows[0]?.type,
-      possible_keys: rows[0]?.possible_keys,
-      key: rows[0]?.key,
-      rows: rows[0]?.rows,
-      Extra: rows[0]?.Extra,
-    });
   }
 
   await conn.end();
 
+  const allCountMatch = importSummary.every((s) => s.match);
+  const ok =
+    allCountMatch &&
+    fkOrphans === 0 &&
+    Number(idemRow.total) === Number(idemRow.uniq) &&
+    postIdPrecisionOk &&
+    byokFail === 0;
+
   console.log(
     JSON.stringify(
       {
-        mariaDbVersion: verRow[0].v,
-        allTablesMatch: importSummary.every((x) => x.match),
-        importSummary,
+        success: ok,
+        database: verRow.db,
+        dbVersion: verRow.v,
+        tables: importSummary,
         fkOrphans,
-        idempotencyKeyUnique:
-          Number(idemRows[0].total) === Number(idemRows[0].uniq) && Number(idemRows[0].total) === 183,
+        idempotencyUniqueOk: Number(idemRow.total) === Number(idemRow.uniq),
         postIdPrecisionOk,
-        verifiedPostIdCount: postIdRows.length,
-        byokDecryptOk: byokOk,
-        byokDecryptFail: byokFail,
-        explainResults,
+        byokVerified: { total: byokTotal, ok: byokOk, fail: byokFail },
       },
       null,
       2
     )
   );
+
+  if (!ok) {
+    process.exit(1);
+  }
 }
 
 main().catch((err) => {
-  console.error("MIGRATION_ERROR:", err);
+  console.error("MIGRATION_FAILED:", err.message || err);
   process.exit(1);
 });
