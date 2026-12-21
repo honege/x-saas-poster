@@ -45,6 +45,15 @@ if ([string]::IsNullOrWhiteSpace($akPlain) -or [string]::IsNullOrWhiteSpace($skP
   exit 1
 }
 
+$akPlain = $akPlain.Trim()
+$skPlain = $skPlain.Trim()
+if ($akPlain.Length -ne 32 -or $skPlain.Length -ne 64) {
+  Write-Host ("[ABORT] Invalid key length detected (values hidden): R2_ACCESS_KEY_ID len={0} (expected 32), R2_SECRET_ACCESS_KEY len={1} (expected 64)." -f $akPlain.Length, $skPlain.Length) -ForegroundColor Red
+  Write-Host "Tip: In Windows PowerShell, right-click or Ctrl+Shift+V pastes into Read-Host -AsSecureString cleanly. Existing .env was NOT modified." -ForegroundColor Yellow
+  $akPlain = $null; $skPlain = $null
+  exit 1
+}
+
 $payloadJson = (@{ r2Ak = $akPlain; r2Sk = $skPlain } | ConvertTo-Json -Compress)
 $payloadB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($payloadJson))
 $akPlain = $null; $skPlain = $null; $payloadJson = $null
