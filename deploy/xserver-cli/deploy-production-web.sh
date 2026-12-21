@@ -49,8 +49,14 @@ DirectoryIndex index.html index.php
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # Allow Let's Encrypt HTTP-01 challenge files directly
+  # Allow Let's Encrypt HTTP-01 challenge files over HTTP without redirect
   RewriteRule ^\.well-known/acme-challenge/ - [L]
+
+  # Force HTTP -> HTTPS (301 Permanent) for all non-ACME requests
+  RewriteCond %{THE_REQUEST} !\s/\.well-known/acme-challenge/
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
   # 1. API routes -> PHP 8.3 Management API
   RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
