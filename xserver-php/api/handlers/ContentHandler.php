@@ -280,27 +280,29 @@ final class XDriverContentHandler
 
     /**
      * GET/POST/DELETE /api/accounts/{id}/stock/clear
-     * - GET: Read-only preview of deletable unposted stock count and excluded counts (active Job refs & posted).
-     * - POST/DELETE: Transactionally deletes ONLY unposted (`isPosted = 0`) stocks for this owned account
-     *   that are NOT referenced by any active PostJob (`status IN ('PENDING', 'PROCESSING')`).
-     *   Never deletes posted stocks, PostLog history, active-job stocks, other accounts/users, or R2 files.
+     * - GET: Read-only preview of deletable unposted stock count, PENDING jobs to cancel,
+     *        PROCESSING-protected stock count, and posted stock count.
+     * - POST/DELETE: Inside a single transaction with FOR UPDATE row locks:
+     *   1. Cancels (deletes) unstarted PENDING PostJobs referencing unposted stocks so the
+     *      slot's unique idempotencyKey is cleanly freed for newly imported CSV stocks.
+     *   2. Deletes all unposted (`isPosted = 0`) stocks for this owned account NOT referenced
+     *      by any PROCESSING PostJob.
+     *   Never deletes PROCESSING stocks/jobs, COMPLETED/FAILED history, PostLog, posted stocks,
+     *   other accounts/users, schedules, or R2 media files.
      */
     public static function stockClear(PDO $pdo, array $user, string $accountId, string $method = 'DELETE'): void
     {
         XDriverSecurity::requireOwnedAccount($pdo, $accountId, (string)$user['id']);
 
         $countSummary = static function (PDO $db, string $accId, bool $forUpdate = false): array {
-            $lock = $forUpdate ? ' FOR UPDATE' : '';
-
-            // 1. Lock candidate unposted stocks (when executing inside transaction) and check active PostJob refs
             if ($forUpdate) {
-                $lk = $db->prepare('SELECT `id` FROM `NormalPostStock` WHERE `xAccountId` = ? AND `isPosted` = 0' . $lock);
+                $lk = $db->prepare('SELECT `id` FROM `NormalPostStock` WHERE `xAccountId` = ? AND `isPosted` = 0 FOR UPDATE');
                 $lk->execute([$accId]);
                 $lk->fetchAll();
 
                 $jlk = $db->prepare(
-                    "SELECT `sourceStockId` FROM `PostJob`
-                     WHERE `xAccountId` = ? AND `status` IN ('PENDING', 'PROCESSING') AND `sourceStockId` IS NOT NULL" . $lock
+                    "SELECT `id` FROM `PostJob`
+                     WHERE `xAccountId` = ? AND `status` IN ('PENDING', 'PROCESSING') AND `sourceStockId` IS NOT NULL FOR UPDATE"
                 );
                 $jlk->execute([$accId]);
                 $jlk->fetchAll();
@@ -320,7 +322,8 @@ final class XDriverContentHandler
                 }
             }
 
-            $exStmt = $db->prepare(
+            // Stocks protected because a PROCESSING job currently holds them
+            $procStmt = $db->prepare(
                 "SELECT COUNT(*) FROM `NormalPostStock` s
                  WHERE s.`xAccountId` = ?
                    AND s.`isPosted` = 0
@@ -328,18 +331,47 @@ final class XDriverContentHandler
                      SELECT 1 FROM `PostJob` j
                      WHERE j.`xAccountId` = s.`xAccountId`
                        AND j.`sourceStockId` = s.`id`
-                       AND j.`status` IN ('PENDING', 'PROCESSING')
+                       AND j.`status` = 'PROCESSING'
                    )"
             );
-            $exStmt->execute([$accId]);
-            $excludedActiveJobCount = (int)$exStmt->fetchColumn();
-            $deletableCount = max(0, $pendingCount - $excludedActiveJobCount);
+            $procStmt->execute([$accId]);
+            $excludedProcessingCount = (int)$procStmt->fetchColumn();
+
+            // PENDING jobs referencing deletable unposted stocks (will be cancelled atomically)
+            $cancelJobStmt = $db->prepare(
+                "SELECT COUNT(*) FROM `PostJob` j
+                 WHERE j.`xAccountId` = ?
+                   AND j.`status` = 'PENDING'
+                   AND j.`sourceStockId` IS NOT NULL
+                   AND EXISTS (
+                     SELECT 1 FROM `NormalPostStock` s
+                     WHERE s.`id` = j.`sourceStockId`
+                       AND s.`xAccountId` = j.`xAccountId`
+                       AND s.`isPosted` = 0
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM (
+                       SELECT DISTINCT `sourceStockId`
+                       FROM `PostJob`
+                       WHERE `xAccountId` = ?
+                         AND `status` = 'PROCESSING'
+                         AND `sourceStockId` IS NOT NULL
+                     ) AS proc_refs
+                     WHERE proc_refs.`sourceStockId` = j.`sourceStockId`
+                   )"
+            );
+            $cancelJobStmt->execute([$accId, $accId]);
+            $pendingJobsToCancelCount = (int)$cancelJobStmt->fetchColumn();
+
+            $deletableCount = max(0, $pendingCount - $excludedProcessingCount);
 
             return [
                 'deletableCount' => $deletableCount,
-                'excludedActiveJobCount' => $excludedActiveJobCount,
+                'pendingJobsToCancelCount' => $pendingJobsToCancelCount,
+                'excludedActiveJobCount' => $excludedProcessingCount,
+                'excludedProcessingCount' => $excludedProcessingCount,
                 'excludedPostedCount' => $postedCount,
-                'excludedCount' => $excludedActiveJobCount + $postedCount,
+                'excludedCount' => $excludedProcessingCount + $postedCount,
                 'pendingCount' => $pendingCount,
                 'postedCount' => $postedCount,
                 'totalCount' => $pendingCount + $postedCount,
@@ -357,17 +389,22 @@ final class XDriverContentHandler
         $body = XDriverHttp::readJsonBody();
         $hasExpected = array_key_exists('expectedDeletableCount', $body) && is_numeric($body['expectedDeletableCount']);
         $expectedCount = $hasExpected ? (int)$body['expectedDeletableCount'] : null;
+        $hasExpectedCancel = array_key_exists('expectedPendingJobsToCancelCount', $body) && is_numeric($body['expectedPendingJobsToCancelCount']);
+        $expectedCancelCount = $hasExpectedCancel ? (int)$body['expectedPendingJobsToCancelCount'] : null;
 
         $pdo->beginTransaction();
         try {
             $before = $countSummary($pdo, $accountId, true);
 
-            if ($expectedCount !== null && $before['deletableCount'] !== $expectedCount) {
+            if (
+                ($expectedCount !== null && $before['deletableCount'] !== $expectedCount) ||
+                ($expectedCancelCount !== null && $before['pendingJobsToCancelCount'] !== $expectedCancelCount)
+            ) {
                 $pdo->rollBack();
                 XDriverHttp::json([
                     'success' => false,
                     'error' => 'CONFIRMATION_COUNT_MISMATCH',
-                    'message' => "削除対象件数が {$expectedCount}件 から {$before['deletableCount']}件 に変化しました。もう一度確認してください。",
+                    'message' => "削除対象件数または予約取り消し件数が変化しました（現在：削除対象 {$before['deletableCount']}件／取り消し予約 {$before['pendingJobsToCancelCount']}件）。もう一度確認してください。",
                     ...$before,
                 ], 409);
             }
@@ -377,8 +414,10 @@ final class XDriverContentHandler
                 XDriverHttp::json([
                     'success' => true,
                     'deletedCount' => 0,
+                    'cancelledPendingJobsCount' => 0,
                     'excludedCount' => $before['excludedCount'],
                     'excludedActiveJobCount' => $before['excludedActiveJobCount'],
+                    'excludedProcessingCount' => $before['excludedProcessingCount'],
                     'excludedPostedCount' => $before['excludedPostedCount'],
                     'pendingCount' => $before['pendingCount'],
                     'postedCount' => $before['postedCount'],
@@ -391,8 +430,32 @@ final class XDriverContentHandler
                 ]);
             }
 
-            // Single set-based DELETE (zero N+1), strictly excluding posted stocks & active PostJob references
-            $del = $pdo->prepare(
+            // 1. Cancel (delete) unstarted PENDING PostJobs referencing deletable unposted stocks
+            //    so unique idempotencyKey slots are immediately reusable for newly imported CSV stocks.
+            $delJobs = $pdo->prepare(
+                "DELETE FROM `PostJob`
+                 WHERE `xAccountId` = ?
+                   AND `status` = 'PENDING'
+                   AND `sourceStockId` IS NOT NULL
+                   AND `sourceStockId` IN (
+                     SELECT `id` FROM `NormalPostStock`
+                     WHERE `xAccountId` = ? AND `isPosted` = 0
+                   )
+                   AND `sourceStockId` NOT IN (
+                     SELECT `sourceStockId` FROM (
+                       SELECT DISTINCT `sourceStockId`
+                       FROM `PostJob`
+                       WHERE `xAccountId` = ?
+                         AND `status` = 'PROCESSING'
+                         AND `sourceStockId` IS NOT NULL
+                     ) AS proc_refs
+                   )"
+            );
+            $delJobs->execute([$accountId, $accountId, $accountId]);
+            $cancelledPendingJobsCount = $delJobs->rowCount();
+
+            // 2. Single set-based DELETE of unposted stocks NOT referenced by any PROCESSING PostJob
+            $delStocks = $pdo->prepare(
                 "DELETE FROM `NormalPostStock`
                  WHERE `xAccountId` = ?
                    AND `isPosted` = 0
@@ -401,13 +464,13 @@ final class XDriverContentHandler
                        SELECT DISTINCT `sourceStockId`
                        FROM `PostJob`
                        WHERE `xAccountId` = ?
-                         AND `status` IN ('PENDING', 'PROCESSING')
+                         AND `status` = 'PROCESSING'
                          AND `sourceStockId` IS NOT NULL
-                     ) AS active_refs
+                     ) AS proc_refs
                    )"
             );
-            $del->execute([$accountId, $accountId]);
-            $deletedCount = $del->rowCount();
+            $delStocks->execute([$accountId, $accountId]);
+            $deletedCount = $delStocks->rowCount();
 
             $after = $countSummary($pdo, $accountId, false);
             $pdo->commit();
@@ -415,8 +478,10 @@ final class XDriverContentHandler
             XDriverHttp::json([
                 'success' => true,
                 'deletedCount' => $deletedCount,
+                'cancelledPendingJobsCount' => $cancelledPendingJobsCount,
                 'excludedCount' => $after['excludedCount'],
                 'excludedActiveJobCount' => $after['excludedActiveJobCount'],
+                'excludedProcessingCount' => $after['excludedProcessingCount'],
                 'excludedPostedCount' => $after['excludedPostedCount'],
                 'pendingCount' => $after['pendingCount'],
                 'postedCount' => $after['postedCount'],
@@ -435,7 +500,7 @@ final class XDriverContentHandler
             XDriverHttp::json([
                 'success' => false,
                 'error' => 'DELETE_FAILED',
-                'message' => '未投稿ストックの削除に失敗しました。データは変更されていません。',
+                'message' => '未投稿ストックの削除または予約取り消しに失敗しました。データは変更されていません。',
             ], 500);
         }
     }

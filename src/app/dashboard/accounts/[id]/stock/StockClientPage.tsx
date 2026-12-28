@@ -552,44 +552,53 @@ export default function StockClientPage({
       }
       const preview = await previewRes.json();
       const deletableCount = Number(preview?.deletableCount ?? 0);
-      const excludedActiveJobCount = Number(preview?.excludedActiveJobCount ?? 0);
+      const pendingJobsToCancelCount = Number(preview?.pendingJobsToCancelCount ?? 0);
+      const excludedProcessingCount = Number(
+        preview?.excludedProcessingCount ?? preview?.excludedActiveJobCount ?? 0
+      );
       const excludedPostedCount = Number(preview?.excludedPostedCount ?? 0);
 
       if (deletableCount <= 0) {
         const notes: string[] = [];
-        if (excludedActiveJobCount > 0) notes.push(`予約中・処理中: ${excludedActiveJobCount}件`);
+        if (excludedProcessingCount > 0) notes.push(`処理中: ${excludedProcessingCount}件`);
         if (excludedPostedCount > 0) notes.push(`投稿済み: ${excludedPostedCount}件`);
         alert(
           notes.length > 0
-            ? `削除可能な未投稿ストックはありません。\n（除外対象：${notes.join(" / ")}）`
+            ? `削除可能な未投稿ストックはありません。\n（保護対象：${notes.join(" / ")}）`
             : "削除可能な未投稿ストックはありません。"
         );
         return;
       }
 
-      const excludedNotes: string[] = [];
-      if (excludedActiveJobCount > 0) {
-        excludedNotes.push(`予約中・処理中のため保持: ${excludedActiveJobCount}件`);
+      const detailNotes: string[] = [];
+      if (pendingJobsToCancelCount > 0) {
+        detailNotes.push(`・同時に取り消される予約（PENDING）: ${pendingJobsToCancelCount}件`);
+      }
+      if (excludedProcessingCount > 0) {
+        detailNotes.push(`・処理中（PROCESSING）のため保護: ${excludedProcessingCount}件`);
       }
       if (excludedPostedCount > 0) {
-        excludedNotes.push(`投稿済みのため保持: ${excludedPostedCount}件`);
+        detailNotes.push(`・投稿済みのため保持: ${excludedPostedCount}件`);
       }
       const confirmMsg = [
         `このアカウントの未投稿ストック${deletableCount}件を削除します。よろしいですか？`,
-        ...(excludedNotes.length > 0 ? ["", ...excludedNotes] : []),
+        ...(detailNotes.length > 0 ? ["", ...detailNotes] : []),
         "",
-        "※投稿履歴・予約投稿・他アカウントのストック・R2メディアファイルは削除されません。",
+        "※投稿履歴・投稿済みストック・自動投稿設定・他アカウント・R2メディアは変更されません。",
       ].join("\n");
 
       if (!confirm(confirmMsg)) {
         return;
       }
 
-      // 2. Execute server-verified transactional delete
+      // 2. Execute server-verified transactional cancel + delete
       const res = await fetch(`/api/accounts/${activeAccountId}/stock/clear`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedDeletableCount: deletableCount }),
+        body: JSON.stringify({
+          expectedDeletableCount: deletableCount,
+          expectedPendingJobsToCancelCount: pendingJobsToCancelCount,
+        }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -624,8 +633,12 @@ export default function StockClientPage({
         await fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
 
         const msgParts = [`未投稿ストック ${Number(data.deletedCount ?? 0)}件 を削除しました。`];
-        if (Number(data.excludedActiveJobCount ?? 0) > 0) {
-          msgParts.push(`（予約中・処理中 ${data.excludedActiveJobCount}件 は保持）`);
+        if (Number(data.cancelledPendingJobsCount ?? 0) > 0) {
+          msgParts.push(`（予約 ${data.cancelledPendingJobsCount}件 を取り消しました）`);
+        }
+        const remProc = Number(data.excludedProcessingCount ?? data.excludedActiveJobCount ?? 0);
+        if (remProc > 0) {
+          msgParts.push(`（処理中 ${remProc}件 は保護）`);
         }
         if (Number(data.excludedPostedCount ?? 0) > 0) {
           msgParts.push(`（投稿済み ${data.excludedPostedCount}件 は保持）`);
