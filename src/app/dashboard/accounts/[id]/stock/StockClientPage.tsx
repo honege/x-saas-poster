@@ -537,28 +537,106 @@ export default function StockClientPage({
     }
   };
 
-  // Clear All
+  // Clear All Deletable Unposted Stocks (Server-authoritative count + confirmation + cache invalidation)
   const clearAllStocks = async () => {
-    if (
-      !confirm(
-        "本当に全て（未投稿・投稿済み含む）のストックを削除（お掃除）しますか？この操作は取り消せません。"
-      )
-    )
-      return;
+    if (isClearingAll) return;
     setIsClearingAll(true);
     try {
+      // 1. Fetch exact deletable/excluded counts from DB before asking for confirmation
+      const previewRes = await fetch(`/api/accounts/${activeAccountId}/stock/clear`, {
+        method: "GET",
+      });
+      if (!previewRes.ok) {
+        alert("削除対象件数の取得に失敗しました。データは削除されていません。");
+        return;
+      }
+      const preview = await previewRes.json();
+      const deletableCount = Number(preview?.deletableCount ?? 0);
+      const excludedActiveJobCount = Number(preview?.excludedActiveJobCount ?? 0);
+      const excludedPostedCount = Number(preview?.excludedPostedCount ?? 0);
+
+      if (deletableCount <= 0) {
+        const notes: string[] = [];
+        if (excludedActiveJobCount > 0) notes.push(`予約中・処理中: ${excludedActiveJobCount}件`);
+        if (excludedPostedCount > 0) notes.push(`投稿済み: ${excludedPostedCount}件`);
+        alert(
+          notes.length > 0
+            ? `削除可能な未投稿ストックはありません。\n（除外対象：${notes.join(" / ")}）`
+            : "削除可能な未投稿ストックはありません。"
+        );
+        return;
+      }
+
+      const excludedNotes: string[] = [];
+      if (excludedActiveJobCount > 0) {
+        excludedNotes.push(`予約中・処理中のため保持: ${excludedActiveJobCount}件`);
+      }
+      if (excludedPostedCount > 0) {
+        excludedNotes.push(`投稿済みのため保持: ${excludedPostedCount}件`);
+      }
+      const confirmMsg = [
+        `このアカウントの未投稿ストック${deletableCount}件を削除します。よろしいですか？`,
+        ...(excludedNotes.length > 0 ? ["", ...excludedNotes] : []),
+        "",
+        "※投稿履歴・予約投稿・他アカウントのストック・R2メディアファイルは削除されません。",
+      ].join("\n");
+
+      if (!confirm(confirmMsg)) {
+        return;
+      }
+
+      // 2. Execute server-verified transactional delete
       const res = await fetch(`/api/accounts/${activeAccountId}/stock/clear`, {
         method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedDeletableCount: deletableCount }),
       });
-      if (res.ok) {
-        setStocks([]);
-        alert("ストックをすべてお掃除しました！✨");
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 409) {
+        stockPageCacheRef.current = {};
+        setPage(1);
+        await fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
+        alert(
+          data?.message ||
+            "削除対象件数が変化しました。最新件数をご確認のうえ、もう一度お試しください。"
+        );
+        return;
+      }
+
+      if (res.ok && data?.success) {
+        // 3. Clear ALL cached pages and re-fetch authoritative DB state
+        stockPageCacheRef.current = {};
+        if (data.counts) {
+          setCounts(data.counts);
+        } else if (
+          typeof data.pendingCount === "number" &&
+          typeof data.postedCount === "number" &&
+          typeof data.totalCount === "number"
+        ) {
+          setCounts({
+            pending: data.pendingCount,
+            posted: data.postedCount,
+            total: data.totalCount,
+          });
+        }
+        setPage(1);
+        await fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
+
+        const msgParts = [`未投稿ストック ${Number(data.deletedCount ?? 0)}件 を削除しました。`];
+        if (Number(data.excludedActiveJobCount ?? 0) > 0) {
+          msgParts.push(`（予約中・処理中 ${data.excludedActiveJobCount}件 は保持）`);
+        }
+        if (Number(data.excludedPostedCount ?? 0) > 0) {
+          msgParts.push(`（投稿済み ${data.excludedPostedCount}件 は保持）`);
+        }
+        alert(msgParts.join("\n"));
       } else {
-        alert("削除に失敗しました。");
+        alert(data?.message || data?.error || "削除に失敗しました。データは変更されていません。");
       }
     } catch (err) {
       console.error(err);
-      alert("エラーが発生しました。");
+      alert("削除処理中にエラーが発生しました。");
     } finally {
       setIsClearingAll(false);
     }

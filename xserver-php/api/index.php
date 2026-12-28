@@ -172,8 +172,8 @@ try {
         if ($sub === '/stock') {
             XDriverContentHandler::stock($pdo, $user, $accountId, $method);
         }
-        if ($sub === '/stock/clear' && ($method === 'POST' || $method === 'DELETE')) {
-            XDriverContentHandler::stockClear($pdo, $user, $accountId);
+        if ($sub === '/stock/clear' && ($method === 'GET' || $method === 'POST' || $method === 'DELETE')) {
+            XDriverContentHandler::stockClear($pdo, $user, $accountId, $method);
         }
         if ($sub === '/stock/settings') {
             if ($method === 'GET') {

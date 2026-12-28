@@ -278,22 +278,166 @@ final class XDriverContentHandler
         XDriverHttp::json(['error' => 'Method not allowed'], 405);
     }
 
-    public static function stockClear(PDO $pdo, array $user, string $accountId): void
+    /**
+     * GET/POST/DELETE /api/accounts/{id}/stock/clear
+     * - GET: Read-only preview of deletable unposted stock count and excluded counts (active Job refs & posted).
+     * - POST/DELETE: Transactionally deletes ONLY unposted (`isPosted = 0`) stocks for this owned account
+     *   that are NOT referenced by any active PostJob (`status IN ('PENDING', 'PROCESSING')`).
+     *   Never deletes posted stocks, PostLog history, active-job stocks, other accounts/users, or R2 files.
+     */
+    public static function stockClear(PDO $pdo, array $user, string $accountId, string $method = 'DELETE'): void
     {
         XDriverSecurity::requireOwnedAccount($pdo, $accountId, (string)$user['id']);
-        $body = XDriverHttp::readJsonBody();
-        $scope = (string)($_GET['scope'] ?? $body['scope'] ?? 'posted');
-        if ($scope === 'all') {
-            $stmt = $pdo->prepare('DELETE FROM `NormalPostStock` WHERE `xAccountId` = ?');
-            $stmt->execute([$accountId]);
-        } elseif ($scope === 'pending') {
-            $stmt = $pdo->prepare('DELETE FROM `NormalPostStock` WHERE `xAccountId` = ? AND `isPosted` = 0');
-            $stmt->execute([$accountId]);
-        } else {
-            $stmt = $pdo->prepare('DELETE FROM `NormalPostStock` WHERE `xAccountId` = ? AND `isPosted` = 1');
-            $stmt->execute([$accountId]);
+
+        $countSummary = static function (PDO $db, string $accId, bool $forUpdate = false): array {
+            $lock = $forUpdate ? ' FOR UPDATE' : '';
+
+            // 1. Lock candidate unposted stocks (when executing inside transaction) and check active PostJob refs
+            if ($forUpdate) {
+                $lk = $db->prepare('SELECT `id` FROM `NormalPostStock` WHERE `xAccountId` = ? AND `isPosted` = 0' . $lock);
+                $lk->execute([$accId]);
+                $lk->fetchAll();
+
+                $jlk = $db->prepare(
+                    "SELECT `sourceStockId` FROM `PostJob`
+                     WHERE `xAccountId` = ? AND `status` IN ('PENDING', 'PROCESSING') AND `sourceStockId` IS NOT NULL" . $lock
+                );
+                $jlk->execute([$accId]);
+                $jlk->fetchAll();
+            }
+
+            $gStmt = $db->prepare(
+                'SELECT `isPosted`, COUNT(*) AS cnt FROM `NormalPostStock` WHERE `xAccountId` = ? GROUP BY `isPosted`'
+            );
+            $gStmt->execute([$accId]);
+            $pendingCount = 0;
+            $postedCount = 0;
+            foreach ($gStmt->fetchAll() as $row) {
+                if ((int)$row['isPosted'] === 0) {
+                    $pendingCount = (int)$row['cnt'];
+                } else {
+                    $postedCount = (int)$row['cnt'];
+                }
+            }
+
+            $exStmt = $db->prepare(
+                "SELECT COUNT(*) FROM `NormalPostStock` s
+                 WHERE s.`xAccountId` = ?
+                   AND s.`isPosted` = 0
+                   AND EXISTS (
+                     SELECT 1 FROM `PostJob` j
+                     WHERE j.`xAccountId` = s.`xAccountId`
+                       AND j.`sourceStockId` = s.`id`
+                       AND j.`status` IN ('PENDING', 'PROCESSING')
+                   )"
+            );
+            $exStmt->execute([$accId]);
+            $excludedActiveJobCount = (int)$exStmt->fetchColumn();
+            $deletableCount = max(0, $pendingCount - $excludedActiveJobCount);
+
+            return [
+                'deletableCount' => $deletableCount,
+                'excludedActiveJobCount' => $excludedActiveJobCount,
+                'excludedPostedCount' => $postedCount,
+                'excludedCount' => $excludedActiveJobCount + $postedCount,
+                'pendingCount' => $pendingCount,
+                'postedCount' => $postedCount,
+                'totalCount' => $pendingCount + $postedCount,
+            ];
+        };
+
+        if ($method === 'GET') {
+            $summary = $countSummary($pdo, $accountId, false);
+            XDriverHttp::json([
+                'success' => true,
+                ...$summary,
+            ]);
         }
-        XDriverHttp::json(['success' => true, 'deletedCount' => $stmt->rowCount()]);
+
+        $body = XDriverHttp::readJsonBody();
+        $hasExpected = array_key_exists('expectedDeletableCount', $body) && is_numeric($body['expectedDeletableCount']);
+        $expectedCount = $hasExpected ? (int)$body['expectedDeletableCount'] : null;
+
+        $pdo->beginTransaction();
+        try {
+            $before = $countSummary($pdo, $accountId, true);
+
+            if ($expectedCount !== null && $before['deletableCount'] !== $expectedCount) {
+                $pdo->rollBack();
+                XDriverHttp::json([
+                    'success' => false,
+                    'error' => 'CONFIRMATION_COUNT_MISMATCH',
+                    'message' => "削除対象件数が {$expectedCount}件 から {$before['deletableCount']}件 に変化しました。もう一度確認してください。",
+                    ...$before,
+                ], 409);
+            }
+
+            if ($before['deletableCount'] === 0) {
+                $pdo->commit();
+                XDriverHttp::json([
+                    'success' => true,
+                    'deletedCount' => 0,
+                    'excludedCount' => $before['excludedCount'],
+                    'excludedActiveJobCount' => $before['excludedActiveJobCount'],
+                    'excludedPostedCount' => $before['excludedPostedCount'],
+                    'pendingCount' => $before['pendingCount'],
+                    'postedCount' => $before['postedCount'],
+                    'totalCount' => $before['totalCount'],
+                    'counts' => [
+                        'pending' => $before['pendingCount'],
+                        'posted' => $before['postedCount'],
+                        'total' => $before['totalCount'],
+                    ],
+                ]);
+            }
+
+            // Single set-based DELETE (zero N+1), strictly excluding posted stocks & active PostJob references
+            $del = $pdo->prepare(
+                "DELETE FROM `NormalPostStock`
+                 WHERE `xAccountId` = ?
+                   AND `isPosted` = 0
+                   AND `id` NOT IN (
+                     SELECT `sourceStockId` FROM (
+                       SELECT DISTINCT `sourceStockId`
+                       FROM `PostJob`
+                       WHERE `xAccountId` = ?
+                         AND `status` IN ('PENDING', 'PROCESSING')
+                         AND `sourceStockId` IS NOT NULL
+                     ) AS active_refs
+                   )"
+            );
+            $del->execute([$accountId, $accountId]);
+            $deletedCount = $del->rowCount();
+
+            $after = $countSummary($pdo, $accountId, false);
+            $pdo->commit();
+
+            XDriverHttp::json([
+                'success' => true,
+                'deletedCount' => $deletedCount,
+                'excludedCount' => $after['excludedCount'],
+                'excludedActiveJobCount' => $after['excludedActiveJobCount'],
+                'excludedPostedCount' => $after['excludedPostedCount'],
+                'pendingCount' => $after['pendingCount'],
+                'postedCount' => $after['postedCount'],
+                'totalCount' => $after['totalCount'],
+                'counts' => [
+                    'pending' => $after['pendingCount'],
+                    'posted' => $after['postedCount'],
+                    'total' => $after['totalCount'],
+                ],
+            ]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[STOCK_CLEAR_ERROR] ' . $e->getMessage());
+            XDriverHttp::json([
+                'success' => false,
+                'error' => 'DELETE_FAILED',
+                'message' => '未投稿ストックの削除に失敗しました。データは変更されていません。',
+            ], 500);
+        }
     }
 
     public static function normalPosts(PDO $pdo, array $user, string $accountId, string $method): void
