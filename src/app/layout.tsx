@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import Footer from "@/components/Footer";
+import GlobalFooterWrapper from "@/components/layout/GlobalFooterWrapper";
 import { NextAuthProvider } from "@/components/NextAuthProvider";
 import GlobalHeaderWrapper from "@/components/layout/GlobalHeaderWrapper";
 
@@ -46,7 +46,7 @@ export default function RootLayout({
           <div style={{ flex: 1 }}>
             {children}
           </div>
-          <Footer />
+          <GlobalFooterWrapper />
         </NextAuthProvider>
       </body>
     </html>
