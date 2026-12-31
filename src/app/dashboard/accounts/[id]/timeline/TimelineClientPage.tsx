@@ -648,13 +648,13 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '6px',
-                            background: 'rgba(139, 92, 246, 0.14)',
-                            border: '1px solid rgba(139, 92, 246, 0.3)',
+                            background: 'rgba(59, 130, 246, 0.14)',
+                            border: '1px solid rgba(59, 130, 246, 0.3)',
                             borderRadius: '6px',
                             padding: '4px 8px',
                           }}
                         >
-                          <Film style={{ width: '13px', height: '13px', color: '#c4b5fd', flexShrink: 0 }} />
+                          <Film style={{ width: '13px', height: '13px', color: '#93c5fd', flexShrink: 0 }} />
                           <video
                             src={url}
                             controls

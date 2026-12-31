@@ -264,8 +264,8 @@ export default function QueueClientPage({ account, initialJobs }: QueueClientPag
           onClick={() => setActiveTab("STOCKS")}
           className="btn"
           style={{
-            background: activeTab === "STOCKS" ? "#8b5cf6" : "rgba(139, 92, 246, 0.15)",
-            color: activeTab === "STOCKS" ? "#fff" : "#a78bfa",
+            background: activeTab === "STOCKS" ? "#3b82f6" : "rgba(59, 130, 246, 0.15)",
+            color: activeTab === "STOCKS" ? "#fff" : "#60a5fa",
             padding: "8px 16px",
             borderRadius: "8px",
           }}
@@ -510,7 +510,7 @@ export default function QueueClientPage({ account, initialJobs }: QueueClientPag
                         </div>
                       )}
                       {payload.targetTweetId && (
-                        <div style={{ fontSize: "0.75rem", color: "#a78bfa", marginTop: "4px" }}>
+                        <div style={{ fontSize: "0.75rem", color: "#60a5fa", marginTop: "4px" }}>
                           🎯 引用/リプライ対象ID: {payload.targetTweetId} {payload.targetHandle && `(@${payload.targetHandle})`}
                         </div>
                       )}

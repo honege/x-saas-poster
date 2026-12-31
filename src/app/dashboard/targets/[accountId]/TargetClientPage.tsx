@@ -121,8 +121,8 @@ export default function TargetClientPage({ account, initialTargets }: { account:
         style={{
           padding: '20px',
           borderRadius: '12px',
-          background: 'linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(15, 23, 42, 0.6))',
-          border: '1px solid rgba(139, 92, 246, 0.35)',
+          background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(15, 23, 42, 0.6))',
+          border: '1px solid rgba(59, 130, 246, 0.35)',
         }}
       >
         <PostCopyImporterPanel
@@ -162,7 +162,7 @@ export default function TargetClientPage({ account, initialTargets }: { account:
           </div>
         </div>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          <a href={`/dashboard/settings/${account.id}#schedule`} className="btn" style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#c4b5fd', border: '1px solid rgba(139, 92, 246, 0.4)', padding: '8px 16px', borderRadius: '6px', fontSize: '0.85rem' }}>
+          <a href={`/dashboard/settings/${account.id}#schedule`} className="btn" style={{ background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.4)', padding: '8px 16px', borderRadius: '6px', fontSize: '0.85rem' }}>
             ⏰ 引用投稿の実行時刻を設定する（スケジュール管理へ）
           </a>
           <a href={`/dashboard/accounts/${account.id}/queue`} className="btn" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.4)', padding: '8px 16px', borderRadius: '6px', fontSize: '0.85rem' }}>

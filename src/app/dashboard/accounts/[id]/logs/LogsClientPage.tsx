@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { PostLog } from '@prisma/client';
+import { RefreshCw, ScrollText, ExternalLink } from 'lucide-react';
 
 export default function LogsClientPage({ account }: { account: any }) {
   const [logs, setLogs] = useState<PostLog[]>([]);
@@ -36,11 +37,28 @@ export default function LogsClientPage({ account }: { account: any }) {
   };
 
   return (
-    <div className="glass-panel" style={{ padding: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>最近の稼働履歴</h2>
-        <button onClick={() => fetchLogs(1)} className="btn" style={{ background: 'rgba(255,255,255,0.1)', padding: '6px 12px', fontSize: '0.9rem' }}>
-          ↻ 更新
+    <div className="glass-panel" style={{ padding: '16px', borderRadius: '16px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '10px', flexWrap: 'wrap' }}>
+        <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <ScrollText size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+          最近の稼働履歴
+        </h2>
+        <button
+          type="button"
+          onClick={() => fetchLogs(1)}
+          className="btn"
+          style={{
+            background: 'rgba(59, 130, 246, 0.15)',
+            border: '1px solid rgba(59, 130, 246, 0.35)',
+            color: '#93c5fd',
+            padding: '6px 12px',
+            borderRadius: '10px',
+            fontSize: '0.8rem',
+            fontWeight: 600,
+          }}
+        >
+          <RefreshCw size={14} />
+          更新
         </button>
       </div>
 
@@ -80,8 +98,14 @@ export default function LogsClientPage({ account }: { account: any }) {
                     {log.postType === 'QUOTE_TWEET' && log.targetHandle ? `@${log.targetHandle} を追撃` : ''}
                     {log.replyPosted ? ' (ツリー化済)' : ''}
                     {log.newPostId && (
-                      <a href={`https://x.com/i/web/status/${log.newPostId}`} target="_blank" rel="noreferrer" style={{ color: '#60a5fa', marginLeft: '8px', textDecoration: 'underline' }}>
-                        🔗 見る
+                      <a
+                        href={`https://x.com/i/web/status/${log.newPostId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: '#60a5fa', marginLeft: '8px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}
+                      >
+                        <ExternalLink size={12} />
+                        見る
                       </a>
                     )}
                   </td>

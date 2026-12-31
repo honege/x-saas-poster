@@ -293,11 +293,11 @@ export default function SettingsClientPage({
       <div
         className="glass-panel"
         style={{
-          marginBottom: "20px",
-          background: "linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.7))",
+          marginBottom: "14px",
+          background: "rgba(30, 41, 59, 0.7)",
           border: "1px solid rgba(59, 130, 246, 0.3)",
-          padding: "20px",
-          borderRadius: "12px",
+          padding: "14px 16px",
+          borderRadius: "16px",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "12px" }}>
@@ -373,8 +373,8 @@ export default function SettingsClientPage({
       <div className="glass-panel" style={{ marginBottom: "24px" }}>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", paddingBottom: "12px" }}>
-            <h3 style={{ margin: 0, fontSize: "1.1rem", color: "#60a5fa", display: "flex", alignItems: "center", gap: "8px" }}>
-              🛡️ アカウント基本稼働 ＆ API安全ガード
+            <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#60a5fa", display: "flex", alignItems: "center", gap: "8px" }}>
+              アカウント基本稼働・API設定
             </h3>
             {saveSuccessMessage && (
               <span style={{ fontSize: "0.85rem", color: "#34d399", fontWeight: "bold" }}>
@@ -964,7 +964,7 @@ export default function SettingsClientPage({
 
           {/* 4. 【オプション】追撃自己リプライ設定（アフィリエイト連携） - 折りたたみ */}
           <details style={{ background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "14px" }}>
-            <summary style={{ cursor: "pointer", fontWeight: "bold", color: "#a78bfa", fontSize: "0.95rem" }}>
+            <summary style={{ cursor: "pointer", fontWeight: "bold", color: "#60a5fa", fontSize: "0.95rem" }}>
               🎯 【オプション】バズ時の自己リプライ設定（アフィリエイト連携）
             </summary>
             <div style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -977,7 +977,7 @@ export default function SettingsClientPage({
                   type="checkbox"
                   checked={autoReplyEnabled}
                   onChange={(e) => setAutoReplyEnabled(e.target.checked)}
-                  style={{ width: "18px", height: "18px", accentColor: "#a78bfa" }}
+                  style={{ width: "18px", height: "18px", accentColor: "#3b82f6" }}
                 />
                 <span>自動自己リプライ機能を有効にする</span>
               </label>

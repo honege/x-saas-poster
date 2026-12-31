@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import Link from "next/link";
+import { KeyRound, SlidersHorizontal, Users } from "lucide-react";
 
 export type GlobalAccountItem = {
   id: string;
@@ -288,28 +289,32 @@ export default function GlobalSettingsClientPage({
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       {/* =================================================================== */}
       {/* ブロック①：共通APIキー管理                                          */}
       {/* =================================================================== */}
       <section
         className="glass-panel"
         style={{
-          padding: "22px",
-          borderRadius: "12px",
+          padding: "16px",
+          borderRadius: "16px",
           border: "1px solid rgba(59, 130, 246, 0.3)",
           background: "rgba(15, 23, 42, 0.65)",
         }}
       >
         <h2
           style={{
-            margin: "0 0 8px 0",
-            fontSize: "1.15rem",
-            fontWeight: "bold",
+            margin: "0 0 6px 0",
+            fontSize: "18px",
+            fontWeight: 700,
             color: "#60a5fa",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
           }}
         >
-          ① 共通APIキー管理
+          <KeyRound size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+          共通APIキー管理
         </h2>
         <p style={{ margin: "0 0 18px 0", fontSize: "0.82rem", color: "#94a3b8", lineHeight: "1.5" }}>
           ログインユーザー単位で外部APIキーを暗号化保存します。個別APIキーが未設定のアカウントから共通利用できます。
@@ -584,21 +589,25 @@ export default function GlobalSettingsClientPage({
       <section
         className="glass-panel"
         style={{
-          padding: "22px",
-          borderRadius: "12px",
-          border: "1px solid rgba(139, 92, 246, 0.35)",
+          padding: "16px",
+          borderRadius: "16px",
+          border: "1px solid rgba(59, 130, 246, 0.35)",
           background: "rgba(15, 23, 42, 0.65)",
         }}
       >
         <h2
           style={{
-            margin: "0 0 8px 0",
-            fontSize: "1.15rem",
-            fontWeight: "bold",
-            color: "#c4b5fd",
+            margin: "0 0 6px 0",
+            fontSize: "18px",
+            fontWeight: 700,
+            color: "#60a5fa",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
           }}
         >
-          ② 一括適用する設定
+          <SlidersHorizontal size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+          一括適用する設定
         </h2>
         <p style={{ margin: "0 0 16px 0", fontSize: "0.82rem", color: "#94a3b8", lineHeight: "1.5" }}>
           変更を指定した項目だけが選択アカウントへ適用されます。指定していない項目や、アカウント稼働状態（isActive）・投稿時刻・投稿種別・CSVストック・既存予約Jobは変更されません。
@@ -673,7 +682,7 @@ export default function GlobalSettingsClientPage({
               padding: "14px",
               borderRadius: "8px",
               border: applyProvider
-                ? "1px solid rgba(139, 92, 246, 0.5)"
+                ? "1px solid rgba(59, 130, 246, 0.5)"
                 : "1px solid rgba(255,255,255,0.08)",
             }}
           >
@@ -682,7 +691,7 @@ export default function GlobalSettingsClientPage({
                 type="checkbox"
                 checked={applyProvider}
                 onChange={(e) => setApplyProvider(e.target.checked)}
-                style={{ width: "17px", height: "17px", accentColor: "#8b5cf6", cursor: "pointer" }}
+                style={{ width: "17px", height: "17px", accentColor: "#3b82f6", cursor: "pointer" }}
               />
               <span style={{ fontWeight: "bold", fontSize: "0.92rem", color: "#f8fafc" }}>
                 この項目を一括適用する：使用する投稿API
@@ -725,7 +734,7 @@ export default function GlobalSettingsClientPage({
               padding: "14px",
               borderRadius: "8px",
               border: applyOrder
-                ? "1px solid rgba(139, 92, 246, 0.5)"
+                ? "1px solid rgba(59, 130, 246, 0.5)"
                 : "1px solid rgba(255,255,255,0.08)",
             }}
           >
@@ -734,7 +743,7 @@ export default function GlobalSettingsClientPage({
                 type="checkbox"
                 checked={applyOrder}
                 onChange={(e) => setApplyOrder(e.target.checked)}
-                style={{ width: "17px", height: "17px", accentColor: "#8b5cf6", cursor: "pointer" }}
+                style={{ width: "17px", height: "17px", accentColor: "#3b82f6", cursor: "pointer" }}
               />
               <span style={{ fontWeight: "bold", fontSize: "0.92rem", color: "#f8fafc" }}>
                 この項目を一括適用する：投稿順序
@@ -769,7 +778,7 @@ export default function GlobalSettingsClientPage({
               padding: "14px",
               borderRadius: "8px",
               border: applyFluctuation
-                ? "1px solid rgba(139, 92, 246, 0.5)"
+                ? "1px solid rgba(59, 130, 246, 0.5)"
                 : "1px solid rgba(255,255,255,0.08)",
             }}
           >
@@ -778,7 +787,7 @@ export default function GlobalSettingsClientPage({
                 type="checkbox"
                 checked={applyFluctuation}
                 onChange={(e) => setApplyFluctuation(e.target.checked)}
-                style={{ width: "17px", height: "17px", accentColor: "#8b5cf6", cursor: "pointer" }}
+                style={{ width: "17px", height: "17px", accentColor: "#3b82f6", cursor: "pointer" }}
               />
               <span style={{ fontWeight: "bold", fontSize: "0.92rem", color: "#f8fafc" }}>
                 この項目を一括適用する：投稿時刻の揺らぎ
@@ -839,8 +848,9 @@ export default function GlobalSettingsClientPage({
             marginBottom: "12px",
           }}
         >
-          <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: "bold", color: "#34d399" }}>
-            ③ 適用対象アカウント（選択中: {selectedAccountIds.length} / {accounts.length} 件）
+          <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#34d399", display: "flex", alignItems: "center", gap: "8px" }}>
+            <Users size={20} color="#34d399" style={{ flexShrink: 0 }} />
+            適用対象アカウント（選択中: {selectedAccountIds.length} / {accounts.length} 件）
           </h2>
 
           <div style={{ display: "flex", gap: "8px" }}>

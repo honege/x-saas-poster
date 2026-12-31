@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { Clock, Plus } from "lucide-react";
 import {
   ScheduleSlot,
   DEFAULT_SCHEDULE_SLOTS,
@@ -154,40 +155,41 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
     <div
       className="glass-panel"
       style={{
-        marginBottom: "24px",
-        border: "1px solid rgba(139, 92, 246, 0.4)",
-        background: "rgba(15, 23, 42, 0.6)",
-        padding: "24px",
-        borderRadius: "12px",
+        marginBottom: "16px",
+        border: "1px solid rgba(59, 130, 246, 0.35)",
+        background: "rgba(15, 23, 42, 0.65)",
+        padding: "16px",
+        borderRadius: "16px",
       }}
     >
-      {/* Title */}
+      {/* Title (Auto-Threads 18px heading / 20px icon parity) */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          marginBottom: "16px",
+          marginBottom: "12px",
           flexWrap: "wrap",
-          gap: "12px",
+          gap: "10px",
         }}
       >
         <div>
           <h2
             style={{
-              fontSize: "1.2rem",
-              fontWeight: "bold",
-              color: "#c4b5fd",
+              fontSize: "18px",
+              fontWeight: 700,
+              color: "#60a5fa",
               margin: 0,
               display: "flex",
               alignItems: "center",
               gap: "8px",
             }}
           >
-            ⏰ 投稿スケジュール設定（24時間グリッド対応・JST基準）
+            <Clock size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <span>投稿スケジュール設定（JST）</span>
           </h2>
-          <p style={{ fontSize: "0.85rem", color: "#a1a1aa", marginTop: "4px" }}>
-            毎日決まった時間枠で投稿ストックからJobを自動生成します（現在の有効枠: {activeSlotCount}回/日）
+          <p style={{ fontSize: "0.78rem", color: "#94a3b8", margin: "3px 0 0 0" }}>
+            有効枠: <strong style={{ color: "#f8fafc" }}>{activeSlotCount}回/日</strong>
           </p>
         </div>
 
@@ -195,17 +197,21 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
           type="button"
           onClick={() => addSlot("12:00")}
           style={{
-            background: "rgba(139, 92, 246, 0.2)",
-            color: "#c4b5fd",
-            border: "1px solid rgba(139, 92, 246, 0.4)",
+            background: "rgba(59, 130, 246, 0.16)",
+            color: "#93c5fd",
+            border: "1px solid rgba(59, 130, 246, 0.38)",
             padding: "6px 12px",
-            borderRadius: "6px",
-            fontSize: "0.85rem",
+            borderRadius: "10px",
+            fontSize: "0.8rem",
             cursor: "pointer",
-            fontWeight: "bold",
+            fontWeight: 700,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "4px",
           }}
         >
-          ＋ 自由な時刻を追加
+          <Plus size={14} />
+          時刻を追加
         </button>
       </div>
 
@@ -213,35 +219,32 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: "16px",
-          padding: "16px",
-          backgroundColor: "rgba(255, 255, 255, 0.02)",
-          borderRadius: "8px",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: "12px",
+          padding: "12px",
+          backgroundColor: "rgba(0, 0, 0, 0.22)",
+          borderRadius: "12px",
           border: "1px solid rgba(255, 255, 255, 0.06)",
-          marginBottom: "20px",
+          marginBottom: "14px",
         }}
       >
-        <div>
-          <label style={{ display: "block", fontSize: "0.85rem", color: "#a1a1aa", marginBottom: "6px" }}>
-            自動投稿ステータス
-          </label>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+          <div>
+            <div style={{ fontSize: "0.78rem", color: "#94a3b8", fontWeight: 600 }}>自動投稿</div>
+            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: normalPostEnabled ? "#34d399" : "#94a3b8" }}>
+              {normalPostEnabled ? "ON（有効）" : "OFF（停止）"}
+            </div>
+          </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={normalPostEnabled}
+            aria-label="自動投稿を切り替え"
             onClick={() => setNormalPostEnabled(!normalPostEnabled)}
-            style={{
-              width: "100%",
-              padding: "8px 12px",
-              borderRadius: "6px",
-              border: "none",
-              background: normalPostEnabled ? "rgba(16, 185, 129, 0.2)" : "rgba(255, 255, 255, 0.05)",
-              color: normalPostEnabled ? "#34d399" : "#a1a1aa",
-              fontWeight: "bold",
-              cursor: "pointer",
-              fontSize: "0.9rem",
-            }}
+            className="at-switch"
+            data-checked={normalPostEnabled ? "true" : "false"}
           >
-            {normalPostEnabled ? "● 自動投稿 有効 (ON)" : "○ 自動投稿 停止 (OFF)"}
+            <span className="at-switch-thumb" />
           </button>
         </div>
 
@@ -322,12 +325,12 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
                   padding: "8px 4px",
                   borderRadius: "6px",
                   border: isActive
-                    ? "1px solid #8b5cf6"
+                    ? "1px solid #3b82f6"
                     : isDisabled
                     ? "1px dashed rgba(255, 255, 255, 0.2)"
                     : "1px solid rgba(255, 255, 255, 0.05)",
                   background: isActive
-                    ? "linear-gradient(135deg, rgba(139, 92, 246, 0.4), rgba(59, 130, 246, 0.4))"
+                    ? "linear-gradient(135deg, rgba(59, 130, 246, 0.42), rgba(37, 99, 235, 0.35))"
                     : isDisabled
                     ? "rgba(255, 255, 255, 0.03)"
                     : "rgba(0, 0, 0, 0.2)",
@@ -500,7 +503,7 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
           style={{
             padding: "10px 22px",
             borderRadius: "8px",
-            background: "linear-gradient(135deg, #8b5cf6, #6d28d9)",
+            background: "linear-gradient(135deg, #3b82f6, #2563eb)",
             border: "none",
             color: "#fff",
             fontSize: "0.9rem",

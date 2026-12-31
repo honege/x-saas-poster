@@ -867,15 +867,15 @@ export default function StockClientPage({
           }}
         >
           {/* Card 1: Next Scheduled Post */}
-          <div style={{ padding: "12px", borderRadius: "8px", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>📅 次回予約Job予定時刻</div>
-            <div style={{ fontSize: "0.95rem", fontWeight: "bold", color: nextJobTime ? "#6ee7b7" : "#a1a1aa", marginTop: "4px" }}>
+          <div style={{ padding: "11px 12px", borderRadius: "10px", background: "rgba(15,23,42,0.55)", border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>次回投稿予定</div>
+            <div style={{ fontSize: "0.92rem", fontWeight: 700, color: nextJobTime ? "#6ee7b7" : "#94a3b8", marginTop: "3px" }}>
               {nextJobTime
                 ? new Date(nextJobTime).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) +
                   " (" +
                   new Date(nextJobTime).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) +
                   ")"
-                : "予約なし（同期またはCron待機）"}
+                : enabled ? "次回予定を準備中" : "停止中"}
             </div>
             <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "2px" }}>
               予約待ち: {pendingJobsCount}件
@@ -883,9 +883,9 @@ export default function StockClientPage({
           </div>
 
           {/* Card 2: Stock Balance */}
-          <div style={{ padding: "12px", borderRadius: "8px", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>📝 ストック残数</div>
-            <div style={{ fontSize: "0.95rem", fontWeight: "bold", color: "#60a5fa", marginTop: "4px" }}>
+          <div style={{ padding: "11px 12px", borderRadius: "10px", background: "rgba(15,23,42,0.55)", border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>ストック残数</div>
+            <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "#60a5fa", marginTop: "3px" }}>
               未投稿 {pendingCount}件 / 済 {postedCount}件
             </div>
             <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "2px" }}>
@@ -893,38 +893,26 @@ export default function StockClientPage({
             </div>
           </div>
 
-          {/* Card 3: Auto-Post Status (Interactive) */}
-          <div style={{ padding: "12px", borderRadius: "8px", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>⚡ アカウント自動投稿</span>
-                <span style={{ fontSize: "0.7rem", color: enabled ? "#34d399" : "#a1a1aa" }}>タップで切替</span>
+          {/* Card 3: Auto-Post Status (Auto-Threads pill switch) */}
+          <div style={{ padding: "11px 12px", borderRadius: "10px", background: "rgba(15,23,42,0.55)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>自動投稿設定</div>
+              <div style={{ fontSize: "0.86rem", fontWeight: 700, color: isTogglingAutoPost ? "#fbbf24" : enabled ? "#34d399" : "#94a3b8", marginTop: "3px" }}>
+                {isTogglingAutoPost ? "保存中…" : enabled ? "稼働中（ON）" : "停止中（OFF）"}
               </div>
-              <button
-                type="button"
-                onClick={handleInstantToggleAutoPost}
-                disabled={isTogglingAutoPost}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: "4px 0",
-                  textAlign: "left",
-                  fontSize: "0.95rem",
-                  fontWeight: "bold",
-                  color: isTogglingAutoPost ? "#fbbf24" : enabled ? "#34d399" : "#f87171",
-                  cursor: isTogglingAutoPost ? "wait" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  marginTop: "2px",
-                }}
-              >
-                {isTogglingAutoPost ? "⏳ 保存中…" : enabled ? "● 自動投稿 ON" : "○ 自動投稿 OFF"}
-              </button>
             </div>
-            <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "2px" }}>
-              {enabled ? "Cron実行時に自動投稿されます" : "自動投稿は停止中です"}
-            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enabled}
+              aria-label="自動投稿を切り替え"
+              onClick={handleInstantToggleAutoPost}
+              disabled={isTogglingAutoPost}
+              className="at-switch"
+              data-checked={enabled ? "true" : "false"}
+            >
+              <span className="at-switch-thumb" />
+            </button>
           </div>
         </div>
       </div>
@@ -1672,9 +1660,9 @@ export default function StockClientPage({
                             gap: "6px",
                             fontSize: "0.78rem",
                             fontWeight: "bold",
-                            color: "#c4b5fd",
-                            background: "rgba(139, 92, 246, 0.16)",
-                            border: "1px solid rgba(139, 92, 246, 0.35)",
+                            color: "#93c5fd",
+                            background: "rgba(59, 130, 246, 0.16)",
+                            border: "1px solid rgba(59, 130, 246, 0.35)",
                             padding: "2px 8px",
                             borderRadius: "999px",
                             marginBottom: "8px",
