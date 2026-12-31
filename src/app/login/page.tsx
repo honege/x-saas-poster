@@ -63,7 +63,7 @@ function LoginForm() {
       setError("メールアドレスまたはパスワードが間違っています。");
       setIsLoading(false);
     } else {
-      window.location.href = "/dashboard";
+      router.replace("/dashboard");
     }
   };
 

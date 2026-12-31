@@ -15,7 +15,6 @@ import {
   MessageSquare,
   CalendarClock,
   ScrollText,
-  Sparkles,
   FileText,
   Activity,
 } from "lucide-react";
@@ -26,6 +25,9 @@ export type AccountStats = {
   unpostedStockCount: number;
   postedStockCount: number;
   totalStockCount: number;
+  textStockCount?: number;
+  mediaStockCount?: number;
+  allAccountsTotalStockCount?: number;
   nextJob: {
     id: string;
     scheduledAt: string;
@@ -384,20 +386,25 @@ export default function DashboardClient({
     );
   }
 
-  // Format next job scheduled time
+  // Format next job scheduled time (never mislead user when auto-post is OFF)
   const nextJob = currentSummary?.stats?.nextJob;
   let nextJobDisplay = isAutoPostEnabled ? "準備中" : "停止中";
-  if (nextJob) {
+  if (isAutoPostEnabled && nextJob) {
     const scheduledDate = new Date(nextJob.scheduledAt);
     const timeStr = scheduledDate.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
     const dateStr = scheduledDate.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
     nextJobDisplay = `${dateStr} ${timeStr}`;
+  } else if (!isAutoPostEnabled && nextJob) {
+    nextJobDisplay = "停止中（自動投稿OFF）";
   }
 
-  // Compute operational stats (strictly real fetched data, zero fake numbers)
+  // Compute operational stats (strictly real DB counts via SQL conditional aggregation)
   const unpostedStockCount = currentSummary?.stats?.unpostedStockCount ?? 0;
   const postedStockCount = currentSummary?.stats?.postedStockCount ?? 0;
   const totalStockCount = currentSummary?.stats?.totalStockCount ?? 0;
+  const textStockCount = currentSummary?.stats?.textStockCount;
+  const mediaStockCount = currentSummary?.stats?.mediaStockCount;
+  const allAccountsTotalStockCount = currentSummary?.stats?.allAccountsTotalStockCount;
   const successCount = currentSummary?.monthlyStats?.successCount ?? 0;
   const failedCount = currentSummary?.monthlyStats?.failedCount ?? 0;
   const cleanHandle = activeAccount.handle ? activeAccount.handle.replace(/^@/, "") : "";
@@ -445,11 +452,17 @@ export default function DashboardClient({
             }
           />
 
-          {/* ③ & ④ Two-Tier Stock Count Summary (Auto-Threads exact 2-row box) */}
+          {/* ③ & ④ Two-Tier Stock Count Summary (Auto-Threads exact 2-row box: Upper 3 items / Lower 2 cols) */}
           <div className="at-stats-box">
             <div className="at-stats-upper">
               <span>
-                登録数 <strong style={{ color: "#60a5fa" }}>{accounts.length}</strong>
+                登録数 <strong style={{ color: "#60a5fa" }}>{accounts.length}件</strong>
+              </span>
+              <span>
+                全ストック{" "}
+                <strong style={{ color: "#f8fafc" }}>
+                  {typeof allAccountsTotalStockCount === "number" ? `${allAccountsTotalStockCount}件` : "…"}
+                </strong>
               </span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, textAlign: "right", color: "#cbd5e1" }}>
                 {cleanHandle ? `@${cleanHandle}` : "アカウント"}{" "}
@@ -458,7 +471,7 @@ export default function DashboardClient({
                 </strong>
               </span>
             </div>
-            <div className="at-stats-lower">
+            <div className="at-stats-lower" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
               <span
                 className="at-stat-pill"
                 style={{
@@ -467,7 +480,7 @@ export default function DashboardClient({
                   color: "#93c5fd",
                 }}
               >
-                未投稿 {loadingSummary && !currentSummary ? "…" : `${unpostedStockCount}件`}
+                テキスト {typeof textStockCount === "number" ? `${textStockCount}件` : "…"}
               </span>
               <span
                 className="at-stat-pill"
@@ -477,17 +490,7 @@ export default function DashboardClient({
                   color: "#6ee7b7",
                 }}
               >
-                投稿済 {loadingSummary && !currentSummary ? "…" : `${postedStockCount}件`}
-              </span>
-              <span
-                className="at-stat-pill"
-                style={{
-                  background: nextJob ? "rgba(245, 158, 11, 0.15)" : "rgba(255, 255, 255, 0.05)",
-                  border: nextJob ? "1px solid rgba(245, 158, 11, 0.3)" : "1px solid rgba(255, 255, 255, 0.1)",
-                  color: nextJob ? "#fcd34d" : "#94a3b8",
-                }}
-              >
-                次回 {loadingSummary && !currentSummary ? "…" : nextJobDisplay}
+                メディア {typeof mediaStockCount === "number" ? `${mediaStockCount}件` : "…"}
               </span>
             </div>
           </div>
@@ -668,6 +671,32 @@ export default function DashboardClient({
             </div>
           )}
 
+          {/* Operational Status (Moved inside Auto-Post Settings as requested) */}
+          <div
+            style={{
+              marginTop: "10px",
+              padding: "8px 10px",
+              borderRadius: "8px",
+              background: "rgba(0, 0, 0, 0.24)",
+              border: "1px solid rgba(255, 255, 255, 0.06)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              flexWrap: "wrap",
+              fontSize: "0.74rem",
+              color: "#94a3b8",
+            }}
+          >
+            <span>
+              未投稿 <strong style={{ color: "#60a5fa" }}>{unpostedStockCount}件</strong> / 投稿済{" "}
+              <strong style={{ color: "#f8fafc" }}>{postedStockCount}件</strong>
+            </span>
+            <span style={{ color: isAutoPostEnabled && nextJob ? "#fcd34d" : "#94a3b8", fontWeight: 600 }}>
+              次回: {loadingSummary && !currentSummary ? "…" : nextJobDisplay}
+            </span>
+          </div>
+
           {/* Collapsible 24h Schedule / Order / Queue / Logs (Auto-Threads AccountSettingsCard pattern) */}
           <div className="at-accordion" style={{ marginTop: "10px" }}>
             <button
@@ -716,31 +745,6 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* Past Post Auto-Delete Row (Links to existing Account Settings) */}
-        <div className="at-section-row">
-          <div className="at-section-header">
-            <h3 className="at-section-title" style={{ color: "#fda4af" }}>
-              <Trash2 size={20} color="#fb7185" style={{ flexShrink: 0 }} />
-              <span>過去投稿削除機能</span>
-            </h3>
-            <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-inline-link-arrow" style={{ fontSize: "0.78rem", textDecoration: "none", fontWeight: 600 }}>
-              設定 →
-            </Link>
-          </div>
-        </div>
-
-        {/* Auto Self-Reply Row (Links to existing Stock / Settings) */}
-        <div className="at-section-row">
-          <div className="at-section-header">
-            <h3 className="at-section-title" style={{ color: "#93c5fd" }}>
-              <Sparkles size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
-              <span>自動自己リプ設定</span>
-            </h3>
-            <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-inline-link-arrow" style={{ fontSize: "0.78rem", textDecoration: "none", fontWeight: 600 }}>
-              管理 →
-            </Link>
-          </div>
-        </div>
       </section>
 
       {/* ⑦ Collapsible Stock List Section (Direct transplant of Auto-Threads "ストック中のネタ一覧") */}

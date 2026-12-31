@@ -330,18 +330,38 @@ final class XDriverAccountsHandler
         $acc = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
 
         $stockStmt = $pdo->prepare(
-            'SELECT `isPosted`, COUNT(*) AS cnt FROM `NormalPostStock` WHERE `xAccountId` = ? GROUP BY `isPosted`'
+            "SELECT
+                `isPosted`,
+                COUNT(*) AS cnt,
+                SUM(CASE WHEN `mediaUrls` IS NOT NULL AND TRIM(`mediaUrls`) <> '' THEN 1 ELSE 0 END) AS media_cnt
+             FROM `NormalPostStock`
+             WHERE `xAccountId` = ?
+             GROUP BY `isPosted`"
         );
         $stockStmt->execute([$accountId]);
         $unposted = 0;
         $posted = 0;
+        $mediaCount = 0;
         foreach ($stockStmt->fetchAll() as $r) {
+            $cnt = (int)$r['cnt'];
+            $mCnt = (int)($r['media_cnt'] ?? 0);
+            $mediaCount += $mCnt;
             if ((int)$r['isPosted'] === 0) {
-                $unposted = (int)$r['cnt'];
+                $unposted = $cnt;
             } else {
-                $posted = (int)$r['cnt'];
+                $posted = $cnt;
             }
         }
+        $totalStock = $unposted + $posted;
+        $textCount = max(0, $totalStock - $mediaCount);
+
+        $allStockStmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM `NormalPostStock` s
+             INNER JOIN `XAccount` a ON a.`id` = s.`xAccountId`
+             WHERE a.`userId` = ?'
+        );
+        $allStockStmt->execute([$userId]);
+        $allAccountsTotalStock = (int)$allStockStmt->fetchColumn();
 
         $njStmt = $pdo->prepare(
             "SELECT `id`, `scheduledAt`, `status` FROM `PostJob`
@@ -390,7 +410,10 @@ final class XDriverAccountsHandler
             'stats' => [
                 'unpostedStockCount' => $unposted,
                 'postedStockCount' => $posted,
-                'totalStockCount' => $unposted + $posted,
+                'totalStockCount' => $totalStock,
+                'textStockCount' => $textCount,
+                'mediaStockCount' => $mediaCount,
+                'allAccountsTotalStockCount' => $allAccountsTotalStock,
                 'nextJob' => $nextJob ? [
                     'id' => (string)$nextJob['id'],
                     'scheduledAt' => XDriverHttp::toIsoUtc((string)$nextJob['scheduledAt']),
