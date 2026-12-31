@@ -12,14 +12,13 @@ import {
   ChevronDown,
   CheckCircle2,
   ExternalLink,
-  MessageSquare,
   CalendarClock,
   ScrollText,
-  FileText,
   Activity,
 } from "lucide-react";
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
 import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
+import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
 
 export type AccountStats = {
   unpostedStockCount: number;
@@ -128,7 +127,6 @@ export default function DashboardClient({
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [togglingPost, setTogglingPost] = useState(false);
   const [toggleFeedback, setToggleFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const [isStockSectionOpen, setIsStockSectionOpen] = useState(false);
   const [isApiSectionOpen, setIsApiSectionOpen] = useState(false);
   const [isScheduleLinksOpen, setIsScheduleLinksOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -747,47 +745,15 @@ export default function DashboardClient({
 
       </section>
 
-      {/* ⑦ Collapsible Stock List Section (Direct transplant of Auto-Threads "ストック中のネタ一覧") */}
-      <section className="at-accordion-card">
-        <button
-          type="button"
-          onClick={() => setIsStockSectionOpen((prev) => !prev)}
-          aria-expanded={isStockSectionOpen}
-          className="at-accordion-card-trigger"
-        >
-          <span style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1rem", fontWeight: 700, color: "#f8fafc", minWidth: 0 }}>
-            <MessageSquare size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              ストック中のネタ一覧 ({totalStockCount}件)
-            </span>
-          </span>
-          <ChevronDown
-            size={20}
-            color="#94a3b8"
-            style={{ transform: isStockSectionOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s ease", flexShrink: 0 }}
-          />
-        </button>
-        {isStockSectionOpen && (
-          <div className="at-accordion-card-body">
-            <div className="at-inline-link-list">
-              <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-inline-link-row">
-                <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <FileText size={15} color="#34d399" />
-                  <span>一覧・検索・編集・削除・CSV・全件お掃除</span>
-                </span>
-                <span className="at-inline-link-arrow">開く →</span>
-              </Link>
-              <Link href={`/dashboard/accounts/${activeAccount.id}/timeline`} className="at-inline-link-row">
-                <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <ScrollText size={15} color="#60a5fa" />
-                  <span>マイタイムライン</span>
-                </span>
-                <span className="at-inline-link-arrow">開く →</span>
-              </Link>
-            </div>
-          </div>
-        )}
-      </section>
+      {/* ⑦ Collapsible Inline Stock List (Direct Auto-Threads parity, zero redirect links) */}
+      <DashboardStockAccordion
+        accountId={activeAccount.id}
+        totalStockCount={totalStockCount}
+        onCountsChanged={() => {
+          delete summaryCache.current[activeAccount.id];
+          fetchSummary(activeAccount.id);
+        }}
+      />
     </main>
   );
 }
