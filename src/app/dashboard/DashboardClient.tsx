@@ -19,6 +19,7 @@ import {
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
 import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
+import { formatAccountLabel, formatAccountShortLabel } from "@/lib/accountLabel";
 
 export type AccountStats = {
   unpostedStockCount: number;
@@ -463,7 +464,7 @@ export default function DashboardClient({
                 </strong>
               </span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, textAlign: "right", color: "#cbd5e1" }}>
-                {cleanHandle ? `@${cleanHandle}` : "アカウント"}{" "}
+                {formatAccountShortLabel(activeAccount)}{" "}
                 <strong style={{ color: "#f8fafc" }}>
                   {loadingSummary && !currentSummary ? "…" : `${totalStockCount}件`}
                 </strong>
@@ -545,9 +546,9 @@ export default function DashboardClient({
             <Settings size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
             <span>アカウント基本設定</span>
           </h2>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
-            <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#f8fafc" }}>
-              {cleanHandle ? `@${cleanHandle}` : "アカウント"}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "nowrap", marginBottom: "10px" }}>
+            <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+              {formatAccountLabel(activeAccount)}
             </span>
             {cleanHandle && (
               <a
@@ -562,6 +563,8 @@ export default function DashboardClient({
                   gap: "4px",
                   textDecoration: "none",
                   fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
                 }}
               >
                 プロフィール <ExternalLink size={13} />

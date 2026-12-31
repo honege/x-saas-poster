@@ -21,6 +21,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 import { extractAccountIdFromPathname } from "@/lib/clientRouteParam";
 
 type SidebarProps = {
@@ -170,7 +171,7 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
               {accounts.length === 0 && <option value="">アカウントなし</option>}
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.handle}
+                  {formatAccountLabel(acc)}
                 </option>
               ))}
               <option value="">+ アカウントを追加</option>

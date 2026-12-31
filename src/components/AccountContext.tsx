@@ -5,6 +5,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 export type XAccountSummary = {
   id: string;
   handle: string;
+  displayName?: string | null;
   isActive?: boolean;
   normalPostEnabled?: boolean;
   dailyPostCount?: number;
@@ -58,6 +59,7 @@ export function AccountProvider({
           const mapped: XAccountSummary[] = data.map((a: any) => ({
             id: a.id,
             handle: a.handle,
+            displayName: typeof a.displayName === "string" && a.displayName.trim() !== "" ? a.displayName.trim() : null,
             isActive: Boolean(a.isActive),
             normalPostEnabled: Boolean(a.normalPostEnabled),
             dailyPostCount: a.dailyPostCount ?? 0,

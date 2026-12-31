@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 import type {
   AccountOverviewItem,
   AccountsOverviewResponse,
@@ -484,7 +485,7 @@ export default function AccountsClientPage({
 
                     <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                       <span style={{ fontWeight: "bold", color: "#fff", fontSize: "0.94rem" }}>
-                        @{acc.handle}
+                        {formatAccountLabel(acc)}
                       </span>
 
                       <span

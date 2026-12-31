@@ -51,6 +51,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         const mapped: XAccountSummary[] = data.map((a: any) => ({
           id: a.id,
           handle: a.handle,
+          displayName: typeof a.displayName === "string" && a.displayName.trim() !== "" ? a.displayName.trim() : null,
           isActive: Boolean(a.isActive),
           normalPostEnabled: Boolean(a.normalPostEnabled),
           dailyPostCount: a.lastPostDate === todayJst ? a.dailyPostCount ?? 0 : 0,

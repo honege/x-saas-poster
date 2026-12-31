@@ -1,6 +1,7 @@
 export interface AccountOverviewItem {
   id: string;
   handle: string;
+  displayName?: string | null;
   isActive: boolean;
   normalPostEnabled: boolean;
   postingApiProvider: string;

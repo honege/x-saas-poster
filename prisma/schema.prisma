@@ -80,6 +80,7 @@ model XAccount {
   userId                String   @db.VarChar(191)
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   handle                String   @db.VarChar(191)
+  displayName           String?  @db.VarChar(191)
   apiKey                String?  @db.Text
   apiSecret             String?  @db.Text
   accessToken           String?  @db.Text

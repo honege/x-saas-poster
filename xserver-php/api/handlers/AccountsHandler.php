@@ -178,6 +178,7 @@ final class XDriverAccountsHandler
             $items[] = [
                 'id' => $aid,
                 'handle' => (string)$acc['handle'],
+                'displayName' => isset($acc['displayName']) && trim((string)$acc['displayName']) !== '' ? trim((string)$acc['displayName']) : null,
                 'isActive' => (bool)$acc['isActive'],
                 'normalPostEnabled' => $enabled,
                 'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),
@@ -249,6 +250,14 @@ final class XDriverAccountsHandler
             }
         }
 
+        if (array_key_exists('displayName', $body)) {
+            $dn = trim((string)($body['displayName'] ?? ''));
+            if (mb_strlen($dn) > 100) {
+                $dn = mb_substr($dn, 0, 100);
+            }
+            $sets[] = '`displayName` = ?';
+            $vals[] = $dn !== '' ? $dn : null;
+        }
         if (isset($body['postingApiProvider']) && in_array($body['postingApiProvider'], ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)) {
             $sets[] = '`postingApiProvider` = ?';
             $vals[] = (string)$body['postingApiProvider'];
@@ -507,6 +516,7 @@ final class XDriverAccountsHandler
                 'accounts' => array_map(static fn($acc) => [
                     'id' => (string)$acc['id'],
                     'handle' => (string)$acc['handle'],
+                'displayName' => isset($acc['displayName']) && trim((string)$acc['displayName']) !== '' ? trim((string)$acc['displayName']) : null,
                     'isActive' => (bool)$acc['isActive'],
                     'normalPostEnabled' => (bool)$acc['normalPostEnabled'],
                     'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),

@@ -3,6 +3,7 @@
 import React from "react";
 import { ChevronDown } from "lucide-react";
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 type Props = {
   accounts?: XAccountSummary[];
@@ -60,12 +61,12 @@ export function AccountSwitcherBar({
           className="at-switcher-select"
         >
           {accounts.map((acc) => {
-            const cleanHandle = acc.handle ? `@${acc.handle.replace(/^@/, "")}` : "アカウント";
+            const labelText = formatAccountLabel(acc);
             const statusDot = acc.normalPostEnabled ? "● " : "";
             return (
               <option key={acc.id} value={acc.id}>
                 {statusDot}
-                {cleanHandle}
+                {labelText}
               </option>
             );
           })}

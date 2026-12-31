@@ -66,6 +66,7 @@ export default function SettingsClientPage({
 
   // Optional: Auto-reply / Affiliate states
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(Boolean(account?.autoReplyEnabled));
+  const [displayName, setDisplayName] = useState<string>(account?.displayName || "");
   const [replyTemplate, setReplyTemplate] = useState(account?.replyTemplate || "");
   const [replyThreshold, setReplyThreshold] = useState(account?.replyThreshold?.toString() || "1000");
   const [selfReplyMode, setSelfReplyMode] = useState(account?.selfReplyMode || "NOTIFY_ONLY");
@@ -242,6 +243,7 @@ export default function SettingsClientPage({
             : undefined,
           // Preserved fields to protect existing DB values
           autoReplyEnabled,
+          displayName: displayName.trim(),
           replyTemplate,
           replyThreshold,
           selfReplyMode,
@@ -381,6 +383,30 @@ export default function SettingsClientPage({
                 {saveSuccessMessage}
               </span>
             )}
+          </div>
+
+          {/* アカウント表示名（管理用・任意） */}
+          <div style={{ background: "rgba(0,0,0,0.2)", padding: "12px 14px", borderRadius: "8px" }}>
+            <label style={{ display: "block", marginBottom: "6px", fontSize: "0.85rem", fontWeight: "bold", color: "#e2e8f0" }}>
+              表示名（管理用・任意）
+            </label>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              maxLength={100}
+              placeholder="例：コスメ垢、美容まとめ（未入力時は@ユーザー名を表示）"
+              style={{
+                width: "100%",
+                padding: "9px 12px",
+                borderRadius: "8px",
+                background: "rgba(0,0,0,0.35)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                color: "#f8fafc",
+                fontSize: "0.88rem",
+                outline: "none",
+              }}
+            />
           </div>
 
           {/* アカウント稼働状態 */}
