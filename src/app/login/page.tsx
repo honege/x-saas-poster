@@ -76,18 +76,18 @@ function LoginForm() {
       <div className="glass-panel" style={{ width: '100%', maxWidth: '400px', padding: '40px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '32px' }}>
           <div style={{ 
-            width: '64px', height: '64px', 
-            background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
+            width: '56px', height: '56px', 
+            background: 'linear-gradient(135deg, #8b5cf6, #22d3ee)', 
             borderRadius: '16px', 
             display: 'flex', alignItems: 'center', justifyContent: 'center', 
-            color: 'white', fontWeight: '900', fontSize: '1.8rem',
-            boxShadow: '0 10px 25px rgba(52, 211, 153, 0.4)',
-            marginBottom: '16px'
+            color: 'white', fontWeight: '800', fontSize: '1.5rem',
+            boxShadow: '0 8px 24px rgba(139, 92, 246, 0.35)',
+            marginBottom: '14px'
           }}>
             XD
           </div>
-          <h1 style={{ fontSize: '2rem', fontWeight: '800', background: 'linear-gradient(to right, #60a5fa, #34d399)', WebkitBackgroundClip: 'text', color: 'transparent', letterSpacing: '1px', marginBottom: '8px' }}>X-Driver</h1>
-          <p style={{ color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.95rem' }}>X自動運用プラットフォーム</p>
+          <h1 className="text-gradient" style={{ fontSize: '1.85rem', fontWeight: '800', letterSpacing: '0.5px', marginBottom: '6px' }}>X-Driver</h1>
+          <p style={{ color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.88rem' }}>X自動運用プラットフォーム</p>
         </div>
 
         {registered && (
@@ -145,11 +145,11 @@ function LoginForm() {
           </div>
           
           <button type="submit" disabled={isLoading} style={{ 
-            marginTop: '16px', width: '100%', padding: '16px', 
-            background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
-            color: 'white', fontWeight: 'bold', fontSize: '1.1rem',
-            borderRadius: '12px', border: 'none', cursor: 'pointer',
-            boxShadow: '0 8px 25px rgba(52, 211, 153, 0.4)',
+            marginTop: '12px', width: '100%', padding: '14px', 
+            background: 'var(--primary)', 
+            color: 'white', fontWeight: '700', fontSize: '1rem',
+            borderRadius: '12px', border: '1px solid rgba(167, 139, 250, 0.35)', cursor: 'pointer',
+            boxShadow: '0 0 20px rgba(139, 92, 246, 0.32)',
             transition: 'all 0.2s ease'
           }}>
             {isLoading ? 'ログイン中...' : 'ログイン'}

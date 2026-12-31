@@ -4,6 +4,22 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams, useParams } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
+import {
+  LayoutDashboard,
+  Users,
+  FileText,
+  History,
+  Settings,
+  SlidersHorizontal,
+  Target,
+  HelpCircle,
+  CreditCard,
+  LogOut,
+  Menu,
+  X,
+  ChevronDown,
+  User as UserIcon,
+} from "lucide-react";
 import { useAccount } from "@/components/AccountContext";
 import { extractAccountIdFromPathname } from "@/lib/clientRouteParam";
 
@@ -27,7 +43,6 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
 
   const accounts = contextAccounts.length > 0 ? contextAccounts : initialAccounts || [];
 
-  // URLから現在のaccountIdを取得する（静的出力シェル "_" 時は実URLから抽出）
   const rawPathParam = (params?.accountId as string) || (params?.id as string);
   const pathAccountId =
     (rawPathParam && rawPathParam !== "_" ? rawPathParam : "") ||
@@ -36,8 +51,6 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
   const queryAccountId = searchParams?.get("accountId");
   const isInitialMountRef = useRef(true);
 
-  // ContextとURLの同期: パスパラメータ (/accounts/[id]/...) が変わった時、または初回マウント時のみ同期
-  // クライアント側切り替え時に古いsearchParamsでContextを上書きしない
   useEffect(() => {
     if (pathAccountId && pathAccountId !== contextSelectedId) {
       setSelectedAccountId(pathAccountId);
@@ -47,17 +60,20 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
     isInitialMountRef.current = false;
   }, [pathAccountId, queryAccountId, contextSelectedId, setSelectedAccountId]);
 
-  const selectedAccountId = contextSelectedId || pathAccountId || queryAccountId || (accounts.length > 0 ? accounts[0].id : undefined);
+  useEffect(() => {
+    setIsMobileOpen(false);
+  }, [pathname]);
+
+  const selectedAccountId =
+    contextSelectedId || pathAccountId || queryAccountId || (accounts.length > 0 ? accounts[0].id : undefined);
 
   const handleAccountChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
     setIsMobileOpen(false);
     if (id) {
       setSelectedAccountId(id);
-
-      // パスに応じて適切な新アカウントのURLへ遷移
       if (pathname.startsWith("/dashboard/global-settings") || pathname === "/dashboard/accounts") {
-        // 一括設定・全アカウント一覧ページ滞在中はコンテキストのみ更新し画面遷移しない
+        // stay on overview / global settings
       } else if (pathname.includes("/stock")) {
         router.push(`/dashboard/accounts/${id}/stock`);
       } else if (pathname.includes("/settings")) {
@@ -71,12 +87,11 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
       } else if (pathname.includes("/normal-posts")) {
         router.push(`/dashboard/normal-posts/${id}`);
       } else {
-        // デフォルト（/dashboard）はクエリパラメータ更新のみでページ全体リロードを回避
         try {
           const url = new URL(window.location.href);
           url.searchParams.set("accountId", id);
           window.history.replaceState(null, "", url.pathname + url.search);
-        } catch (e) {
+        } catch {
           router.push(`/dashboard?accountId=${id}`);
         }
       }
@@ -86,166 +101,256 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
   };
 
   const navItems = [
-    { name: "ダッシュボード", href: "/dashboard", icon: "📊" },
-    { name: "アカウント一覧", href: "/dashboard/accounts", icon: "👥" },
-    { name: "🎯 ターゲット設定", href: `/dashboard/targets/${selectedAccountId}`, icon: "", requiresAccount: true },
-    { name: "📝 自動ポスト (CSV)", href: `/dashboard/accounts/${selectedAccountId}/stock`, icon: "", requiresAccount: true },
-    { name: "⏱️ タイムライン", href: `/dashboard/accounts/${selectedAccountId}/timeline`, icon: "", requiresAccount: true },
-    { name: "⚙️ アカウント設定", href: `/dashboard/settings/${selectedAccountId}`, icon: "", requiresAccount: true },
-    { name: "⚙️ 一括設定", href: "/dashboard/global-settings", icon: "" },
+    { name: "アカウント＆ストック", href: "/dashboard", icon: LayoutDashboard, exact: true },
+    { name: "アカウント一覧", href: "/dashboard/accounts", icon: Users, exact: true },
+    {
+      name: "自動ポスト (CSV)",
+      href: `/dashboard/accounts/${selectedAccountId}/stock`,
+      icon: FileText,
+      requiresAccount: true,
+    },
+    {
+      name: "マイタイムライン",
+      href: `/dashboard/accounts/${selectedAccountId}/timeline`,
+      icon: History,
+      requiresAccount: true,
+    },
+    {
+      name: "ターゲット設定",
+      href: `/dashboard/targets/${selectedAccountId}`,
+      icon: Target,
+      requiresAccount: true,
+    },
+    {
+      name: "アカウント設定",
+      href: `/dashboard/settings/${selectedAccountId}`,
+      icon: Settings,
+      requiresAccount: true,
+    },
+    { name: "一括設定", href: "/dashboard/global-settings", icon: SlidersHorizontal },
   ];
 
   const bottomItems = [
-    { name: "ご利用ガイド", href: "/guide", icon: "❓" },
-    { name: "料金プラン", href: "/pricing", icon: "💎" },
+    { name: "ご利用ガイド", href: "/guide", icon: HelpCircle },
+    { name: "料金プラン", href: "/pricing", icon: CreditCard },
   ];
 
   return (
     <aside className="sidebar">
-      {/* Logo & Mobile Hamburger */}
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Link href="/" style={{ textDecoration: 'none', color: '#fff', fontSize: '1.5rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>X-Driver</span>
+      {/* Unified Auto-Threads Style Compact Header / Mobile Top Bar */}
+      <div className="sidebar-topbar">
+        <Link href="/" className="sidebar-brand">
+          <div className="sidebar-brand-badge">XD</div>
+          <span className="sidebar-brand-text">X-Driver</span>
         </Link>
-        <button 
+        <button
+          type="button"
           className="mobile-menu-btn"
           onClick={() => setIsMobileOpen(!isMobileOpen)}
-          style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }}
+          aria-label="メニュー"
         >
-          {isMobileOpen ? '✕' : '☰'}
+          {isMobileOpen ? <X size={18} /> : <><Menu size={17} /><span>メニュー</span></>}
         </button>
       </div>
 
-      <div className={`sidebar-content ${isMobileOpen ? 'open' : ''}`}>
-      {/* Account Switcher */}
-      <div style={{ padding: '20px' }}>
-        <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)', marginBottom: '8px' }}>操作中のアカウント</div>
-        <select 
-          value={selectedAccountId || ""} 
-          onChange={handleAccountChange}
-          style={{
-            width: '100%',
-            backgroundColor: 'rgba(0,0,0,0.3)',
-            color: '#fff',
-            border: '1px solid rgba(255,255,255,0.1)',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            outline: 'none',
-            fontSize: '0.95rem',
-            cursor: 'pointer'
-          }}
-        >
-          {accounts.length === 0 && <option value="">アカウントなし</option>}
-          {accounts.map(acc => (
-            <option key={acc.id} value={acc.id}>{acc.handle}</option>
-          ))}
-          <option value="">+ アカウントを追加</option>
-        </select>
-      </div>
-
-      {/* Main Navigation */}
-      <nav style={{ flex: 1, overflowY: 'auto', padding: '0 12px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          {navItems.map((item, idx) => {
-            if (item.requiresAccount && !selectedAccountId) return null;
-            
-            // Check active state
-            let isActive = false;
-            if (item.href === '/dashboard' && pathname === '/dashboard') isActive = true;
-            else if (item.href === '/dashboard/accounts' && pathname === '/dashboard/accounts') isActive = true;
-            else if (item.href !== '/dashboard' && item.href !== '/dashboard/accounts' && pathname?.includes(item.href.split('?')[0])) isActive = true;
-
-            return (
-              <Link 
-                key={idx} 
-                href={item.href}
-                onClick={() => setIsMobileOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  padding: '12px 16px',
-                  borderRadius: '8px',
-                  color: isActive ? '#fff' : 'rgba(255,255,255,0.7)',
-                  backgroundColor: isActive ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
-                  textDecoration: 'none',
-                  fontSize: '0.95rem',
-                  fontWeight: isActive ? 'bold' : 'normal',
-                  transition: 'all 0.2s'
-                }}
-              >
-                {item.icon && <span>{item.icon}</span>}
-                {item.name}
-              </Link>
-            );
-          })}
+      <div className={`sidebar-content ${isMobileOpen ? "open" : ""}`}>
+        {/* Compact Sidebar Account Switcher (PC / Drawer) */}
+        <div style={{ padding: "14px 14px 10px" }}>
+          <div style={{ fontSize: "0.72rem", color: "#9ca3af", fontWeight: 600, marginBottom: "6px" }}>
+            操作中のアカウント
+          </div>
+          <div style={{ position: "relative" }}>
+            <select
+              value={selectedAccountId || ""}
+              onChange={handleAccountChange}
+              aria-label="操作中のアカウント"
+              className="at-switcher-select"
+              style={{ height: "38px", fontSize: "0.85rem", fontWeight: 600 }}
+            >
+              {accounts.length === 0 && <option value="">アカウントなし</option>}
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.handle}
+                </option>
+              ))}
+              <option value="">+ アカウントを追加</option>
+            </select>
+            <ChevronDown
+              size={15}
+              style={{
+                position: "absolute",
+                right: "10px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "#9ca3af",
+                pointerEvents: "none",
+              }}
+            />
+          </div>
         </div>
 
-        <div style={{ marginTop: '32px', marginBottom: '16px', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '16px' }}>
-          {bottomItems.map((item, idx) => (
-            <Link 
-              key={idx} 
-              href={item.href}
-              onClick={() => setIsMobileOpen(false)}
+        {/* Main Navigation */}
+        <nav style={{ flex: 1, overflowY: "auto", padding: "6px 12px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            {navItems.map((item) => {
+              if (item.requiresAccount && !selectedAccountId) return null;
+              const isActive = item.exact
+                ? pathname === item.href
+                : Boolean(pathname?.includes(item.href.split("?")[0]));
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  onClick={() => setIsMobileOpen(false)}
+                  className="sidebar-nav-link"
+                  data-active={isActive ? "true" : "false"}
+                >
+                  <Icon
+                    size={18}
+                    style={{ color: isActive ? "#c4b5fd" : "#a78bfa", flexShrink: 0 }}
+                  />
+                  <span>{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              marginTop: "18px",
+              paddingTop: "12px",
+              borderTop: "1px solid rgba(255,255,255,0.06)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "2px",
+            }}
+          >
+            {bottomItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  onClick={() => setIsMobileOpen(false)}
+                  className="sidebar-nav-link"
+                  style={{ fontSize: "0.82rem", padding: "8px 13px" }}
+                >
+                  <Icon size={16} style={{ color: "#9ca3af", flexShrink: 0 }} />
+                  <span>{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* Plan Badge & Account Count */}
+        <div style={{ padding: "10px 14px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div
+            style={{
+              backgroundColor: "rgba(255,255,255,0.03)",
+              borderRadius: "12px",
+              padding: "10px 12px",
+              border: "1px solid rgba(255,255,255,0.06)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              fontSize: "0.78rem",
+            }}
+          >
+            <span
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '10px 16px',
-                borderRadius: '8px',
-                color: 'rgba(255,255,255,0.6)',
-                textDecoration: 'none',
-                fontSize: '0.9rem',
+                fontWeight: 700,
+                background: "rgba(124, 58, 237, 0.2)",
+                border: "1px solid rgba(139, 92, 246, 0.35)",
+                color: "#c4b5fd",
+                padding: "2px 8px",
+                borderRadius: "6px",
               }}
             >
-              <span>{item.icon}</span>
-              {item.name}
-            </Link>
-          ))}
-        </div>
-      </nav>
-
-      {/* Plan & Usage Info */}
-      <div style={{ padding: '20px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-        <div style={{ backgroundColor: 'rgba(0,0,0,0.3)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255,255,255,0.05)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.7)' }}>現在のプラン</span>
-            <span style={{ fontSize: '0.75rem', fontWeight: 'bold', background: 'rgba(59, 130, 246, 0.2)', color: '#60a5fa', padding: '4px 8px', borderRadius: '4px' }}>
               {user.subscriptionTier}
             </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.7)' }}>連携アカウント数</span>
-            <span style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>
-              {accounts.length} <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)' }}>/ 無制限</span>
+            <span style={{ color: "#d1d5db", fontWeight: 600 }}>
+              連携 {accounts.length}件
             </span>
           </div>
         </div>
-      </div>
 
-      {/* User Profile / Logout */}
-      <div style={{ padding: '20px', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden' }}>
-          <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '0.9rem' }}>
-            {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-          </div>
-          <div style={{ overflow: 'hidden' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 'bold', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{user.name}</div>
-            <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{user.email}</div>
-          </div>
-        </div>
-        <button 
-          onClick={() => signOut({ callbackUrl: '/' })}
-          style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', padding: '4px' }}
-          title="ログアウト"
+        {/* User Profile & Logout */}
+        <div
+          style={{
+            padding: "12px 14px",
+            borderTop: "1px solid rgba(255,255,255,0.06)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+          }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-            <polyline points="16 17 21 12 16 7"></polyline>
-            <line x1="21" y1="12" x2="9" y2="12"></line>
-          </svg>
-        </button>
-      </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden" }}>
+            <div
+              style={{
+                width: "32px",
+                height: "32px",
+                borderRadius: "9999px",
+                background: "rgba(124, 58, 237, 0.22)",
+                border: "1px solid rgba(139, 92, 246, 0.35)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#c4b5fd",
+                flexShrink: 0,
+              }}
+            >
+              <UserIcon size={15} />
+            </div>
+            <div style={{ overflow: "hidden" }}>
+              <div
+                style={{
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  color: "#fff",
+                  whiteSpace: "nowrap",
+                  textOverflow: "ellipsis",
+                  overflow: "hidden",
+                }}
+              >
+                {user.name || "ログイン中"}
+              </div>
+              <div
+                style={{
+                  fontSize: "0.68rem",
+                  color: "#9ca3af",
+                  whiteSpace: "nowrap",
+                  textOverflow: "ellipsis",
+                  overflow: "hidden",
+                }}
+              >
+                {user.email}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => signOut({ callbackUrl: "/login" })}
+            style={{
+              background: "rgba(239, 68, 68, 0.1)",
+              border: "1px solid rgba(239, 68, 68, 0.22)",
+              color: "#fca5a5",
+              cursor: "pointer",
+              padding: "6px 8px",
+              borderRadius: "9px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+            title="ログアウト"
+            aria-label="ログアウト"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
       </div>
     </aside>
   );

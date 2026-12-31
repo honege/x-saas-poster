@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, Settings2 } from "lucide-react";
 import GlobalSettingsClientPage, {
   GlobalAccountItem,
 } from "./GlobalSettingsClientPage";
@@ -54,30 +55,34 @@ export default function GlobalSettingsPage() {
         }}
       >
         <div>
-          <h1 style={{ fontSize: "1.5rem", fontWeight: "bold", margin: 0 }}>
-            ⚙️ 一括設定
+          <h1 style={{ fontSize: "1.3rem", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+            <Settings2 size={18} color="#a78bfa" />
+            一括設定
           </h1>
           <p
             style={{
-              fontSize: "0.85rem",
+              fontSize: "0.8rem",
               color: "var(--text-muted)",
               margin: "4px 0 0 0",
             }}
           >
-            共通APIキー管理・複数アカウントへの設定一括適用（個別設定は引き続き各アカウント設定画面で自由に変更できます）
+            共通APIキー管理・複数アカウントへの設定一括適用
           </p>
         </div>
         <Link
           href="/dashboard"
           className="btn"
           style={{
-            background: "rgba(255,255,255,0.1)",
-            padding: "8px 16px",
-            borderRadius: "8px",
+            background: "rgba(255,255,255,0.06)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            padding: "7px 12px",
+            borderRadius: "10px",
+            fontSize: "0.8rem",
             textDecoration: "none",
           }}
         >
-          ← ダッシュボードへ戻る
+          <ArrowLeft size={14} />
+          ダッシュボード
         </Link>
       </div>
 

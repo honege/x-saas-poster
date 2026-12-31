@@ -2,7 +2,21 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import {
+  FlaskConical,
+  Settings,
+  FileText,
+  Clock,
+  CalendarClock,
+  ScrollText,
+  Target,
+  Zap,
+  CheckCircle2,
+  Rocket,
+  Layers,
+} from "lucide-react";
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
+import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 
 export type AccountStats = {
   unpostedStockCount: number;
@@ -363,20 +377,20 @@ export default function DashboardClient({
     <main className="dashboard-main-container">
       {/* Main Dashboard Panel */}
       <div className="glass-panel-dashboard" style={{ position: "relative", overflow: "hidden" }}>
-        {/* Accent Bar on Left (Auto-Threads style) */}
+        {/* Left Status Accent Bar (Auto-Threads style) */}
         <div
           style={{
             position: "absolute",
             top: 0,
             left: 0,
-            width: "6px",
+            width: "4px",
             height: "100%",
-            backgroundColor: activeAccount.isActive
+            background: activeAccount.isActive
               ? isAutoPostEnabled
-                ? "#10b981"
-                : "#60a5fa"
+                ? "linear-gradient(to bottom, #10b981, #34d399)"
+                : "linear-gradient(to bottom, #8b5cf6, #22d3ee)"
               : "#64748b",
-            transition: "background-color 0.2s ease",
+            transition: "background 0.2s ease",
           }}
         />
 
@@ -384,92 +398,54 @@ export default function DashboardClient({
         {oauthNotification && (
           <div
             style={{
-              marginBottom: "20px",
-              padding: "12px 16px",
-              borderRadius: "10px",
-              background: "rgba(16, 185, 129, 0.15)",
-              border: "1px solid rgba(16, 185, 129, 0.3)",
-              color: "#10b981",
+              marginBottom: "14px",
+              padding: "10px 14px",
+              borderRadius: "12px",
+              background: "rgba(16, 185, 129, 0.14)",
+              border: "1px solid rgba(16, 185, 129, 0.35)",
+              color: "#34d399",
               display: "flex",
               alignItems: "center",
-              gap: "12px",
+              gap: "10px",
               wordBreak: "break-word",
             }}
           >
-            <span style={{ fontSize: "1.2rem", fontWeight: "bold" }}>✓</span>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
             <div>
-              <div style={{ fontWeight: "bold" }}>Xアカウント連携が完了しました</div>
-              <div style={{ fontSize: "0.85rem", opacity: 0.9 }}>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem" }}>Xアカウント連携が完了しました</div>
+              <div style={{ fontSize: "0.8rem", opacity: 0.9 }}>
                 {oauthNotification.message || `${oauthNotification.handle || ""} の認証に成功しました。`}
               </div>
             </div>
           </div>
         )}
 
-        {/* Account Switcher Bar (Instantaneous 0ms Response) */}
-        {accounts.length > 1 && (
+        {/* Compact Dropdown Account Switcher (Auto-Threads AccountSwitcherBar parity) */}
+        {accounts.length > 0 && (
           <div
             style={{
-              marginBottom: "18px",
-              paddingBottom: "14px",
+              marginBottom: "14px",
+              paddingBottom: "12px",
               borderBottom: "1px solid rgba(255,255,255,0.08)",
             }}
           >
-            <div
-              style={{
-                fontSize: "0.8rem",
-                color: "var(--text-muted)",
-                marginBottom: "8px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <span>👤 操作対象アカウントの切り替え</span>
-              <span style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.4)" }}>タップで即時切り替え</span>
-            </div>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              {accounts.map((acc) => {
-                const isSelected = acc.id === activeAccountId;
-                return (
-                  <button
-                    key={acc.id}
-                    type="button"
-                    onClick={() => handleAccountSelect(acc.id)}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: "8px",
-                      fontSize: "0.85rem",
-                      fontWeight: isSelected ? "bold" : "normal",
-                      backgroundColor: isSelected ? "#2563eb" : "rgba(255,255,255,0.06)",
-                      color: isSelected ? "#fff" : "rgba(255,255,255,0.8)",
-                      border: "1px solid",
-                      borderColor: isSelected ? "#3b82f6" : "rgba(255,255,255,0.1)",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      cursor: "pointer",
-                      transition: "background-color 0.1s ease, border-color 0.1s ease",
-                      outline: "none",
-                    }}
-                  >
-                    <span>{acc.handle ? `@${acc.handle.replace(/^@/, "")}` : "アカウント"}</span>
-                    {isSelected && <span style={{ fontSize: "0.7rem", color: "#60a5fa" }}>●</span>}
-                  </button>
-                );
-              })}
-            </div>
+            <AccountSwitcherBar
+              accounts={accounts}
+              selectedAccountId={activeAccountId}
+              onSelectAccount={handleAccountSelect}
+              label="アカウント"
+            />
           </div>
         )}
 
-        {/* Account Card Header */}
+        {/* Compact Account Header */}
         <div className="account-card-header">
           <div className="account-header-info">
             <div className="account-title-row">
               <h2
                 style={{
-                  fontSize: "1.6rem",
-                  fontWeight: "bold",
+                  fontSize: "1.25rem",
+                  fontWeight: 700,
                   color: "#fff",
                   margin: 0,
                   wordBreak: "break-word",
@@ -478,235 +454,255 @@ export default function DashboardClient({
                 {activeAccount.handle ? `@${activeAccount.handle.replace(/^@/, "")}` : "アカウント"}
               </h2>
             </div>
-            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", margin: 0 }}>
-              X-Driver 自動投稿アカウントダッシュボード
-            </p>
           </div>
 
-          {/* Test Post & Settings Action Buttons (Never vertical) */}
+          {/* Test Post & Basic Settings Action Buttons */}
           <div className="account-header-actions">
             <Link
               href={`/dashboard/settings/${activeAccount.id}#test-post`}
               className="btn"
               style={{
-                background: "rgba(59, 130, 246, 0.15)",
-                color: "#60a5fa",
-                border: "1px solid rgba(59, 130, 246, 0.3)",
-                padding: "8px 16px",
-                borderRadius: "8px",
-                fontWeight: "bold",
+                background: "rgba(124, 58, 237, 0.18)",
+                color: "#c4b5fd",
+                border: "1px solid rgba(139, 92, 246, 0.35)",
+                padding: "7px 12px",
+                borderRadius: "10px",
+                fontSize: "0.8rem",
+                fontWeight: 600,
                 whiteSpace: "nowrap",
               }}
             >
-              🧪 テスト投稿
+              <FlaskConical size={14} />
+              テスト投稿
             </Link>
             <Link
               href={`/dashboard/settings/${activeAccount.id}`}
               className="btn"
               style={{
-                background: "rgba(255,255,255,0.08)",
-                border: "1px solid rgba(255,255,255,0.15)",
-                color: "#fff",
-                padding: "8px 18px",
-                borderRadius: "8px",
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                color: "#e5e7eb",
+                padding: "7px 12px",
+                borderRadius: "10px",
+                fontSize: "0.8rem",
+                fontWeight: 600,
                 whiteSpace: "nowrap",
               }}
             >
-              ⚙️ 基本設定
+              <Settings size={14} />
+              基本設定
             </Link>
           </div>
         </div>
 
-        {/* Operational Status Summary Grid (Auto-Posting Focus) */}
-        <div className="dashboard-stats-grid">
-          {/* Status 1: Auto-Post ON/OFF (Interactive 1-Tap Toggle Button) */}
-          <div
-            className="dashboard-stat-card"
-            style={{
-              borderLeft: `4px solid ${isAutoPostEnabled ? "#10b981" : "#64748b"}`,
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-            }}
-          >
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>⚡ 自動ポスト稼働</span>
-                <span style={{ fontSize: "0.72rem", color: isAutoPostEnabled ? "#34d399" : "#a1a1aa" }}>タップで即時切替</span>
+        {/* Auto-Post Setting Card (Auto-Threads exact pill toggle switch) */}
+        <div
+          className="autopost-toggle-card"
+          data-enabled={isAutoPostEnabled ? "true" : "false"}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+            <div
+              style={{
+                width: "34px",
+                height: "34px",
+                borderRadius: "10px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: isAutoPostEnabled ? "rgba(16, 185, 129, 0.18)" : "rgba(255,255,255,0.06)",
+                color: isAutoPostEnabled ? "#34d399" : "#9ca3af",
+                border: `1px solid ${isAutoPostEnabled ? "rgba(16, 185, 129, 0.35)" : "rgba(255,255,255,0.1)"}`,
+                flexShrink: 0,
+              }}
+            >
+              <Zap size={16} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "#fff", lineHeight: 1.25 }}>
+                自動投稿設定
               </div>
-              
-              <button
-                type="button"
-                onClick={handleToggleAutoPost}
-                disabled={togglingPost}
+              <div
                 style={{
-                  width: "100%",
-                  marginTop: "4px",
-                  marginBottom: "4px",
-                  padding: "8px 12px",
-                  borderRadius: "8px",
-                  border: isAutoPostEnabled ? "1px solid rgba(16, 185, 129, 0.4)" : "1px solid rgba(255, 255, 255, 0.15)",
-                  background: isAutoPostEnabled ? "rgba(16, 185, 129, 0.2)" : "rgba(255, 255, 255, 0.05)",
-                  color: isAutoPostEnabled ? "#34d399" : "#d4d4d8",
-                  fontWeight: "bold",
-                  fontSize: "1.1rem",
-                  cursor: togglingPost ? "wait" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                  transition: "all 0.15s ease",
-                  outline: "none",
-                  whiteSpace: "nowrap",
+                  fontSize: "0.75rem",
+                  color: toggleFeedback
+                    ? toggleFeedback.type === "success"
+                      ? "#34d399"
+                      : "#f87171"
+                    : togglingPost
+                      ? "#fbbf24"
+                      : isAutoPostEnabled
+                        ? "#6ee7b7"
+                        : "#9ca3af",
+                  marginTop: "2px",
+                  wordBreak: "break-word",
                 }}
               >
-                {togglingPost ? (
-                  <span style={{ fontSize: "0.95rem", color: "#fbbf24" }}>⏳ 保存中…</span>
-                ) : isAutoPostEnabled ? (
-                  <span>● 自動投稿 ON</span>
-                ) : (
-                  <span>○ 自動投稿 OFF</span>
-                )}
-              </button>
-
-              {/* Feedback Alert if any */}
-              {toggleFeedback && (
-                <div
-                  style={{
-                    fontSize: "0.73rem",
-                    fontWeight: "bold",
-                    color: toggleFeedback.type === "success" ? "#34d399" : "#f87171",
-                    marginTop: "2px",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {toggleFeedback.text}
-                </div>
-              )}
-            </div>
-
-            <div style={{ fontSize: "0.73rem", color: "var(--text-muted)", marginTop: "4px", lineHeight: 1.3 }}>
-              {isAutoPostEnabled ? (
-                <span style={{ color: "#a7f3d0" }}>
-                  自動投稿 ON
-                </span>
-              ) : (
-                <span>自動投稿 OFF</span>
-              )}
+                {toggleFeedback
+                  ? toggleFeedback.text
+                  : togglingPost
+                    ? "保存中…"
+                    : isAutoPostEnabled
+                      ? "稼働中（ON）"
+                      : "停止中（OFF）"}
+              </div>
             </div>
           </div>
 
-          {/* Status 2: Unposted Stock Count */}
-          <div className="dashboard-stat-card" style={{ borderLeft: "4px solid #3b82f6" }}>
-            <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "4px" }}>📝 未投稿ストック</div>
-            <div style={{ fontWeight: "bold", fontSize: "1.4rem", color: "#60a5fa" }}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isAutoPostEnabled}
+            aria-label="自動投稿を切り替え"
+            onClick={handleToggleAutoPost}
+            disabled={togglingPost}
+            className="at-switch"
+            data-checked={isAutoPostEnabled ? "true" : "false"}
+          >
+            <span className="at-switch-thumb" />
+          </button>
+        </div>
+
+        {/* Compact 3-Column Stats Strip */}
+        <div className="dashboard-stats-grid">
+          {/* Stat 1: Unposted Stock */}
+          <div className="dashboard-stat-card">
+            <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "3px", display: "flex", alignItems: "center", gap: "5px" }}>
+              <FileText size={12} color="#a78bfa" />
+              未投稿ストック
+            </div>
+            <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#fff", lineHeight: 1.2 }}>
               {loadingSummary && !currentSummary ? (
-                <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>集計中...</span>
+                <span style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>集計中…</span>
               ) : (
                 <>
-                  {unpostedStockCount}{" "}
-                  <span style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
-                    件 (済 {postedStockCount}件)
+                  {unpostedStockCount}
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: 500, marginLeft: "4px" }}>
+                    件
                   </span>
                 </>
               )}
             </div>
-            <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "4px" }}>
-              合計 {totalStockCount}件 登録済み
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "2px" }}>
+              合計 {totalStockCount}件
             </div>
           </div>
 
-          {/* Status 3: Next Post Schedule */}
-          <div className="dashboard-stat-card" style={{ borderLeft: "4px solid #f59e0b" }}>
-            <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "4px" }}>📅 次回投稿予定</div>
-            <div
-              style={{
-                fontWeight: "bold",
-                fontSize: "1.05rem",
-                color: nextJob ? "#fcd34d" : "#a1a1aa",
-                marginTop: "2px",
-              }}
-            >
+          {/* Stat 2: Posted Stock */}
+          <div className="dashboard-stat-card">
+            <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "3px", display: "flex", alignItems: "center", gap: "5px" }}>
+              <Layers size={12} color="#22d3ee" />
+              投稿済み
+            </div>
+            <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#fff", lineHeight: 1.2 }}>
               {loadingSummary && !currentSummary ? (
-                <span style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}>照合中...</span>
+                <span style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>集計中…</span>
               ) : (
-                nextJobDisplay
+                <>
+                  {postedStockCount}
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: 500, marginLeft: "4px" }}>
+                    件
+                  </span>
+                </>
               )}
             </div>
-            <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "4px" }}>
-              {nextJob ? "予約キューで待機中" : "投稿時間設定からJobを生成可能"}
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "2px" }}>
+              今月成功 {currentSummary?.monthlyStats?.successCount ?? 0}件
+            </div>
+          </div>
+
+          {/* Stat 3: Next Post Schedule */}
+          <div className="dashboard-stat-card dashboard-stat-card-wide">
+            <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "3px", display: "flex", alignItems: "center", gap: "5px" }}>
+              <CalendarClock size={12} color="#fbbf24" />
+              次回投稿予定
+            </div>
+            <div
+              style={{
+                fontWeight: 700,
+                fontSize: "0.88rem",
+                color: nextJob ? "#fcd34d" : "#9ca3af",
+                lineHeight: 1.3,
+                wordBreak: "break-word",
+              }}
+            >
+              {loadingSummary && !currentSummary ? "照合中…" : nextJobDisplay}
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "2px" }}>
+              {nextJob ? "予約キュー待機中" : "投稿時間設定で生成"}
             </div>
           </div>
         </div>
 
-        {/* 今月のAPI利用実績（3項目のみ表示） */}
+        {/* Monthly API Usage Strip (Compact) */}
         <div
           style={{
-            marginTop: "16px",
-            marginBottom: "24px",
-            padding: "12px 16px",
+            marginBottom: "14px",
+            padding: "9px 12px",
             borderRadius: "10px",
-            background: "rgba(0,0,0,0.25)",
-            border: "1px solid rgba(255,255,255,0.08)",
+            background: "rgba(0,0,0,0.22)",
+            border: "1px solid rgba(255,255,255,0.06)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: "12px",
-            fontSize: "0.85rem",
+            gap: "6px 12px",
+            fontSize: "0.75rem",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <span style={{ color: "#60a5fa", fontWeight: "bold" }}>
-              投稿API: {currentSummary?.postingApiProvider === "TWITTER_APIS" ? "TwitterAPIs" : "X公式API"}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span style={{ color: "#c4b5fd", fontWeight: 700 }}>
+              {currentSummary?.postingApiProvider === "TWITTER_APIS" ? "TwitterAPIs" : "X公式API"}
             </span>
-            <span style={{ color: "rgba(255,255,255,0.2)" }}>|</span>
-            <span>
-              今月の投稿成功: <strong style={{ color: "#34d399" }}>{currentSummary?.monthlyStats?.successCount ?? 0}件</strong>
+            <span style={{ color: "rgba(255,255,255,0.18)" }}>|</span>
+            <span style={{ color: "var(--text-muted)" }}>
+              成功 <strong style={{ color: "#34d399" }}>{currentSummary?.monthlyStats?.successCount ?? 0}</strong>
             </span>
-            <span style={{ color: "rgba(255,255,255,0.2)" }}>|</span>
-            <span>
-              今月の失敗: <strong style={{ color: (currentSummary?.monthlyStats?.failedCount ?? 0) > 0 ? "#f87171" : "var(--text-muted)" }}>{currentSummary?.monthlyStats?.failedCount ?? 0}件</strong>
+            <span style={{ color: "rgba(255,255,255,0.18)" }}>|</span>
+            <span style={{ color: "var(--text-muted)" }}>
+              失敗{" "}
+              <strong style={{ color: (currentSummary?.monthlyStats?.failedCount ?? 0) > 0 ? "#f87171" : "#9ca3af" }}>
+                {currentSummary?.monthlyStats?.failedCount ?? 0}
+              </strong>
             </span>
           </div>
 
-          <div style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>
-            API概算料金: <strong style={{ color: "#f8fafc" }}>{currentSummary?.monthlyStats?.estimatedCost || "公式BYOK（X社直接請求）"}</strong>
+          <div style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}>
+            概算: <strong style={{ color: "#e5e7eb" }}>{currentSummary?.monthlyStats?.estimatedCost || "公式BYOK（X社直接請求）"}</strong>
           </div>
         </div>
 
-        {/* Core Operation Action Grid (Auto-Threads style 2-column on PC, 1-column on mobile) */}
+        {/* Core Operation Action Grid */}
         <div style={{ marginBottom: "12px" }}>
           <h3
             style={{
-              fontSize: "1rem",
-              fontWeight: "bold",
-              color: "#fff",
-              marginBottom: "10px",
+              fontSize: "0.85rem",
+              fontWeight: 700,
+              color: "#d1d5db",
+              marginBottom: "8px",
               display: "flex",
               alignItems: "center",
               gap: "6px",
             }}
           >
-            <span>🚀 メイン操作メニュー</span>
+            <Rocket size={14} color="#a78bfa" />
+            メインメニュー
           </h3>
           <div className="dashboard-action-grid">
-            {/* Action 1: Stock Management (CSV) */}
+            {/* Action 1: Stock Management */}
             <Link
               href={`/dashboard/accounts/${activeAccount.id}/stock`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(16, 185, 129, 0.12)",
-                border: "1px solid rgba(16, 185, 129, 0.3)",
-                color: "#34d399",
+                background: "rgba(16, 185, 129, 0.08)",
+                borderColor: "rgba(16, 185, 129, 0.25)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span style={{ fontSize: "1.3rem" }}>📝</span>
-                <span style={{ fontSize: "1.05rem", fontWeight: "bold", color: "#fff" }}>自動ポスト・CSVストック</span>
+                <FileText size={16} color="#34d399" />
+                <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>投稿ストック</span>
               </div>
-              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.7)", lineHeight: 1.4 }}>
-                CSV一括取り込み、ストック一覧・編集・削除、投稿順序・ゆらぎ・自動投稿ON/OFFを設定します。
+              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+                CSV取り込み・ストック編集・削除
               </span>
             </Link>
 
@@ -715,17 +711,16 @@ export default function DashboardClient({
               href={`/dashboard/settings/${activeAccount.id}`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(59, 130, 246, 0.12)",
-                border: "1px solid rgba(59, 130, 246, 0.3)",
-                color: "#60a5fa",
+                background: "rgba(124, 58, 237, 0.1)",
+                borderColor: "rgba(139, 92, 246, 0.28)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span style={{ fontSize: "1.3rem" }}>⏰</span>
-                <span style={{ fontSize: "1.05rem", fontWeight: "bold", color: "#fff" }}>投稿時間設定 (24hグリッド)</span>
+                <Clock size={16} color="#a78bfa" />
+                <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>投稿時間設定</span>
               </div>
-              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.7)", lineHeight: 1.4 }}>
-                1日24時間の投稿スロットをワンタップで設定。希望の時間帯に自動投稿を予約します。
+              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+                24時間グリッド・投稿順序・揺らぎ
               </span>
             </Link>
 
@@ -734,17 +729,16 @@ export default function DashboardClient({
               href={`/dashboard/accounts/${activeAccount.id}/queue`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(245, 158, 11, 0.12)",
-                border: "1px solid rgba(245, 158, 11, 0.3)",
-                color: "#f59e0b",
+                background: "rgba(245, 158, 11, 0.08)",
+                borderColor: "rgba(245, 158, 11, 0.25)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span style={{ fontSize: "1.3rem" }}>📅</span>
-                <span style={{ fontSize: "1.05rem", fontWeight: "bold", color: "#fff" }}>予約キュー & 運行管理</span>
+                <CalendarClock size={16} color="#fbbf24" />
+                <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>予約キュー</span>
               </div>
-              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.7)", lineHeight: 1.4 }}>
-                生成された予約Jobの実行待機状況、スケジュール時刻、運行状態を確認します。
+              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+                実行待機Job・スケジュール確認
               </span>
             </Link>
 
@@ -753,41 +747,44 @@ export default function DashboardClient({
               href={`/dashboard/accounts/${activeAccount.id}/logs`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(139, 92, 246, 0.12)",
-                border: "1px solid rgba(139, 92, 246, 0.3)",
-                color: "#a78bfa",
+                background: "rgba(34, 211, 238, 0.07)",
+                borderColor: "rgba(34, 211, 238, 0.24)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span style={{ fontSize: "1.3rem" }}>📜</span>
-                <span style={{ fontSize: "1.05rem", fontWeight: "bold", color: "#fff" }}>投稿・稼働履歴ログ</span>
+                <ScrollText size={16} color="#22d3ee" />
+                <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>履歴ログ</span>
               </div>
-              <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.7)", lineHeight: 1.4 }}>
-                実投稿の成功・失敗履歴、投稿ツイートID、自動削除（お掃除）の実行結果を確認します。
+              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+                成功・失敗ログ・自動削除結果
               </span>
             </Link>
           </div>
         </div>
 
-        {/* Extended / Suspended Features Accordion (Clean & Non-Cluttered) */}
+        {/* Extended / Suspended Features Accordion */}
         <details
           style={{
-            marginTop: "16px",
-            background: "rgba(0,0,0,0.2)",
-            borderRadius: "10px",
+            marginTop: "12px",
+            background: "rgba(0,0,0,0.22)",
+            borderRadius: "12px",
             border: "1px solid rgba(255,255,255,0.06)",
-            padding: "12px 16px",
+            padding: "10px 14px",
           }}
         >
           <summary
             style={{
               cursor: "pointer",
-              fontWeight: "bold",
+              fontWeight: 600,
               color: "var(--text-muted)",
-              fontSize: "0.85rem",
+              fontSize: "0.8rem",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
             }}
           >
-            🎯 追撃ターゲット・リプライ監視機能（※現在保留中）を展開
+            <Target size={14} color="#a78bfa" />
+            追撃ターゲット・リプライ監視（保留中）
           </summary>
           <div
             style={{
