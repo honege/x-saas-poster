@@ -533,30 +533,19 @@ export default function AccountsClientPage({
 
                   {/* Right Controls: Individual normalPostEnabled Toggle + Stock + Next Job + Links */}
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                    {/* Individual Auto-Post Toggle (Auto-Threads pill switch, normalPostEnabled ONLY) */}
-                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", whiteSpace: "nowrap" }}>
-                      <span
-                        style={{
-                          fontSize: "0.74rem",
-                          fontWeight: 700,
-                          color: isToggling ? "#fbbf24" : acc.normalPostEnabled ? "#34d399" : "#94a3b8",
-                        }}
-                      >
-                        {isToggling ? "保存中…" : acc.normalPostEnabled ? "自動投稿 ON" : "OFF"}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={acc.normalPostEnabled}
-                        aria-label={`@${acc.handle} の通常自動投稿を${acc.normalPostEnabled ? "OFF" : "ON"}にする`}
-                        disabled={isToggling}
-                        onClick={() => handleToggleAutoPost(acc)}
-                        className="at-switch"
-                        data-checked={acc.normalPostEnabled ? "true" : "false"}
-                      >
-                        <span className="at-switch-thumb" />
-                      </button>
-                    </div>
+                    {/* Individual Auto-Post Toggle (Auto-Threads exact ON/OFF pill button) */}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={acc.normalPostEnabled}
+                      aria-label={`@${acc.handle} の通常自動投稿を${acc.normalPostEnabled ? "OFF" : "ON"}にする`}
+                      disabled={isToggling}
+                      onClick={() => handleToggleAutoPost(acc)}
+                      className="at-onoff-pill"
+                      data-checked={acc.normalPostEnabled ? "true" : "false"}
+                    >
+                      {isToggling ? "…" : acc.normalPostEnabled ? "ON" : "OFF"}
+                    </button>
 
                     <span style={{ fontSize: "0.78rem", color: "#d4d4d8", whiteSpace: "nowrap" }}>
                       未投稿 <strong style={{ color: "#fbbf24" }}>{acc.pendingStockCount}</strong>件

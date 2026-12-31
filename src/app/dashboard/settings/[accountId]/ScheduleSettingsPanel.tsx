@@ -229,22 +229,17 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-          <div>
-            <div style={{ fontSize: "0.78rem", color: "#94a3b8", fontWeight: 600 }}>自動投稿</div>
-            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: normalPostEnabled ? "#34d399" : "#94a3b8" }}>
-              {normalPostEnabled ? "ON（有効）" : "OFF（停止）"}
-            </div>
-          </div>
+          <div style={{ fontSize: "0.82rem", color: "#fde68a", fontWeight: 700 }}>自動投稿</div>
           <button
             type="button"
             role="switch"
             aria-checked={normalPostEnabled}
             aria-label="自動投稿を切り替え"
             onClick={() => setNormalPostEnabled(!normalPostEnabled)}
-            className="at-switch"
+            className="at-onoff-pill"
             data-checked={normalPostEnabled ? "true" : "false"}
           >
-            <span className="at-switch-thumb" />
+            {normalPostEnabled ? "ON" : "OFF"}
           </button>
         </div>
 

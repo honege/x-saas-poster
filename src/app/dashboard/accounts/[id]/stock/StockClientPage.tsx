@@ -893,14 +893,9 @@ export default function StockClientPage({
             </div>
           </div>
 
-          {/* Card 3: Auto-Post Status (Auto-Threads pill switch) */}
+          {/* Card 3: Auto-Post Status (Auto-Threads exact ON/OFF pill button) */}
           <div style={{ padding: "11px 12px", borderRadius: "10px", background: "rgba(15,23,42,0.55)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>自動投稿設定</div>
-              <div style={{ fontSize: "0.86rem", fontWeight: 700, color: isTogglingAutoPost ? "#fbbf24" : enabled ? "#34d399" : "#94a3b8", marginTop: "3px" }}>
-                {isTogglingAutoPost ? "保存中…" : enabled ? "稼働中（ON）" : "停止中（OFF）"}
-              </div>
-            </div>
+            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#fde68a" }}>自動投稿</div>
             <button
               type="button"
               role="switch"
@@ -908,10 +903,10 @@ export default function StockClientPage({
               aria-label="自動投稿を切り替え"
               onClick={handleInstantToggleAutoPost}
               disabled={isTogglingAutoPost}
-              className="at-switch"
+              className="at-onoff-pill"
               data-checked={enabled ? "true" : "false"}
             >
-              <span className="at-switch-thumb" />
+              {isTogglingAutoPost ? "…" : enabled ? "ON" : "OFF"}
             </button>
           </div>
         </div>

@@ -3,15 +3,20 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
+  BookOpen,
+  Plus,
+  Trash2,
+  FileUp,
   Settings,
-  FileText,
   Clock,
-  CalendarClock,
-  ScrollText,
   ChevronDown,
   CheckCircle2,
+  ExternalLink,
   MessageSquare,
-  SlidersHorizontal,
+  CalendarClock,
+  ScrollText,
+  Sparkles,
+  FileText,
   Activity,
 } from "lucide-react";
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
@@ -124,6 +129,27 @@ export default function DashboardClient({
   const [isStockSectionOpen, setIsStockSectionOpen] = useState(false);
   const [isApiSectionOpen, setIsApiSectionOpen] = useState(false);
   const [isScheduleLinksOpen, setIsScheduleLinksOpen] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
+  const handleDeleteAccount = async () => {
+    if (!activeAccount || isDeletingAccount) return;
+    const cleanHandle = activeAccount.handle ? `@${activeAccount.handle.replace(/^@/, "")}` : "このアカウント";
+    if (!confirm(`アカウント「${cleanHandle}」を接続解除（削除）しますか？\n登録済みのストックや予約も削除されます。X本体のアカウントは削除されません。`)) return;
+    setIsDeletingAccount(true);
+    try {
+      const res = await fetch(`/api/accounts/${activeAccount.id}`, { method: "DELETE" });
+      if (res.ok) {
+        alert("アカウントを接続解除しました。");
+        window.location.reload();
+      } else {
+        alert("解除に失敗しました。");
+      }
+    } catch {
+      alert("通信エラーが発生しました。");
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
 
   // Effective normalPostEnabled status: strictly scoped to activeAccountId
   const isAutoPostEnabled = (currentSummary && currentSummary.accountId === activeAccountId)
@@ -358,91 +384,131 @@ export default function DashboardClient({
     );
   }
 
-  // Format next job scheduled time (no developer jargon like "同期またはCron待機")
+  // Format next job scheduled time
   const nextJob = currentSummary?.stats?.nextJob;
-  let nextJobDisplay = isAutoPostEnabled ? "次回予定を準備中" : "停止中";
+  let nextJobDisplay = isAutoPostEnabled ? "準備中" : "停止中";
   if (nextJob) {
     const scheduledDate = new Date(nextJob.scheduledAt);
-    const now = new Date();
-    const diffMin = Math.round((scheduledDate.getTime() - now.getTime()) / 60000);
     const timeStr = scheduledDate.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
     const dateStr = scheduledDate.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
-    nextJobDisplay = `${dateStr} ${timeStr}${diffMin > 0 ? ` (あと${diffMin}分)` : " (まもなく)"}`;
+    nextJobDisplay = `${dateStr} ${timeStr}`;
   }
 
-  // Compute operational stats
+  // Compute operational stats (strictly real fetched data, zero fake numbers)
   const unpostedStockCount = currentSummary?.stats?.unpostedStockCount ?? 0;
   const postedStockCount = currentSummary?.stats?.postedStockCount ?? 0;
   const totalStockCount = currentSummary?.stats?.totalStockCount ?? 0;
   const successCount = currentSummary?.monthlyStats?.successCount ?? 0;
   const failedCount = currentSummary?.monthlyStats?.failedCount ?? 0;
-  const providerLabel = currentSummary?.postingApiProvider === "TWITTER_APIS" ? "TwitterAPIs" : currentSummary?.postingApiProvider === "TWITTERAPI_IO" ? "TwitterAPI.io" : "X公式API";
+  const cleanHandle = activeAccount.handle ? activeAccount.handle.replace(/^@/, "") : "";
+  const providerLabel =
+    currentSummary?.postingApiProvider === "TWITTER_APIS"
+      ? "TwitterAPIs"
+      : currentSummary?.postingApiProvider === "TWITTERAPI_IO"
+        ? "TwitterAPI.io"
+        : "X公式API";
 
   return (
     <main className="dashboard-main-container">
-      {/* Page Title (Auto-Threads dashboard/page.tsx parity) */}
-      <div style={{ marginBottom: "12px" }}>
-        <h1 style={{ fontSize: "1.2rem", fontWeight: 700, color: "#f8fafc", margin: 0, lineHeight: 1.3 }}>
-          アカウント＆ストック
-        </h1>
-        <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "2px 0 0 0" }}>
-          アカウント設定・投稿ストックを一元管理
-        </p>
-      </div>
+      {/* ① Page Title & Subtitle (Direct transplant of Auto-Threads dashboard/page.tsx) */}
+      <header style={{ marginBottom: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div>
+            <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 2px 0", display: "flex", alignItems: "center", gap: "8px", color: "#f8fafc" }}>
+              <BookOpen size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                アカウント＆ストック管理
+              </span>
+            </h1>
+            <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: 0, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              アカウント設定・投稿ストックを一元管理
+            </p>
+          </div>
 
-      {/* Top Switcher + Basic Settings Button (Auto-Threads AccountSwitcherBar parity, zero duplicate @handle) */}
-      <div style={{ marginBottom: "10px" }}>
-        <AccountSwitcherBar
-          accounts={accounts}
-          selectedAccountId={activeAccountId}
-          onSelectAccount={handleAccountSelect}
-          label="アカウント"
-          rightSlot={
-            <Link
-              href={`/dashboard/settings/${activeAccount.id}`}
-              className="btn"
-              title="基本設定"
-              aria-label="基本設定"
-              style={{
-                height: "44px",
-                padding: "0 12px",
-                borderRadius: "12px",
-                background: "rgba(59, 130, 246, 0.15)",
-                border: "1px solid rgba(59, 130, 246, 0.35)",
-                color: "#93c5fd",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
-            >
-              <Settings size={15} />
-              <span>基本設定</span>
-            </Link>
-          }
-        />
-      </div>
+          {/* ② Account Switcher + Delete Button (Auto-Threads exact structure, no standalone Basic Settings button) */}
+          <AccountSwitcherBar
+            accounts={accounts}
+            selectedAccountId={activeAccountId}
+            onSelectAccount={handleAccountSelect}
+            label="アカウント切り替え"
+            rightSlot={
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={isDeletingAccount}
+                className="at-delete-icon-btn"
+                title="アカウントを削除"
+                aria-label="アカウントを削除"
+              >
+                <Trash2 size={16} />
+              </button>
+            }
+          />
 
-      {/* Compact Single-Row Summary Bar (Auto-Threads exact bar density) */}
-      <div className="at-summary-bar" style={{ marginBottom: "12px" }}>
-        <div className="at-summary-row">
-          <span className="at-summary-item">
-            未投稿 <strong style={{ color: "#60a5fa" }}>{loadingSummary && !currentSummary ? "…" : unpostedStockCount}</strong>
-          </span>
-          <span className="at-summary-sep">/</span>
-          <span className="at-summary-item">
-            投稿済 <strong style={{ color: "#f8fafc" }}>{loadingSummary && !currentSummary ? "…" : postedStockCount}</strong>
-          </span>
-          <span className="at-summary-sep">/</span>
-          <span className="at-summary-item">
-            合計 <strong style={{ color: "#cbd5e1" }}>{loadingSummary && !currentSummary ? "…" : totalStockCount}</strong>
-          </span>
+          {/* ③ & ④ Two-Tier Stock Count Summary (Auto-Threads exact 2-row box) */}
+          <div className="at-stats-box">
+            <div className="at-stats-upper">
+              <span>
+                登録数 <strong style={{ color: "#60a5fa" }}>{accounts.length}</strong>
+              </span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, textAlign: "right", color: "#cbd5e1" }}>
+                {cleanHandle ? `@${cleanHandle}` : "アカウント"}{" "}
+                <strong style={{ color: "#f8fafc" }}>
+                  {loadingSummary && !currentSummary ? "…" : `${totalStockCount}件`}
+                </strong>
+              </span>
+            </div>
+            <div className="at-stats-lower">
+              <span
+                className="at-stat-pill"
+                style={{
+                  background: "rgba(59, 130, 246, 0.15)",
+                  border: "1px solid rgba(59, 130, 246, 0.3)",
+                  color: "#93c5fd",
+                }}
+              >
+                未投稿 {loadingSummary && !currentSummary ? "…" : `${unpostedStockCount}件`}
+              </span>
+              <span
+                className="at-stat-pill"
+                style={{
+                  background: "rgba(16, 185, 129, 0.15)",
+                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                  color: "#6ee7b7",
+                }}
+              >
+                投稿済 {loadingSummary && !currentSummary ? "…" : `${postedStockCount}件`}
+              </span>
+              <span
+                className="at-stat-pill"
+                style={{
+                  background: nextJob ? "rgba(245, 158, 11, 0.15)" : "rgba(255, 255, 255, 0.05)",
+                  border: nextJob ? "1px solid rgba(245, 158, 11, 0.3)" : "1px solid rgba(255, 255, 255, 0.1)",
+                  color: nextJob ? "#fcd34d" : "#94a3b8",
+                }}
+              >
+                次回 {loadingSummary && !currentSummary ? "…" : nextJobDisplay}
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="at-summary-next" style={{ color: nextJob ? "#fcd34d" : "#94a3b8" }}>
-          <CalendarClock size={12} style={{ flexShrink: 0 }} />
-          <span>次回: {loadingSummary && !currentSummary ? "確認中…" : nextJobDisplay}</span>
+
+        {/* ⑤ Three-Column Action Buttons (Auto-Threads exact h-11 3-col grid) */}
+        <div className="at-action-row-3">
+          <Link href="/dashboard/add-account" className="at-action-btn at-action-btn-blue">
+            <Plus size={14} style={{ flexShrink: 0 }} />
+            <span>アカ追加</span>
+          </Link>
+          <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-action-btn at-action-btn-primary">
+            <Plus size={14} style={{ flexShrink: 0 }} />
+            <span>ストック追加</span>
+          </Link>
+          <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-action-btn at-action-btn-ghost">
+            <FileUp size={14} style={{ flexShrink: 0 }} />
+            <span>CSV登録</span>
+          </Link>
         </div>
-      </div>
+      </header>
 
       {/* OAuth Success Notification */}
       {oauthNotification && (
@@ -470,146 +536,214 @@ export default function DashboardClient({
         </div>
       )}
 
-      {/* Auto-Threads AccountSettingsCard Structure: Auto-Post Settings Card */}
-      <section className="glass-panel-dashboard" style={{ marginBottom: "12px" }}>
-        {/* Header Row: Title + Icon + Pill Switch */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minHeight: "32px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-            <Clock size={18} color="#fbbf24" style={{ flexShrink: 0 }} />
-            <h2 style={{ fontSize: "1rem", fontWeight: 700, color: "#fcd34d", margin: 0, whiteSpace: "nowrap" }}>
-              自動投稿設定
-            </h2>
-            <span
-              style={{
-                fontSize: "0.72rem",
-                fontWeight: 600,
-                color: toggleFeedback
-                  ? toggleFeedback.type === "success"
-                    ? "#34d399"
-                    : "#f87171"
-                  : togglingPost
-                    ? "#fbbf24"
-                    : isAutoPostEnabled
-                      ? "#34d399"
-                      : "#94a3b8",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {toggleFeedback
-                ? toggleFeedback.text
-                : togglingPost
-                  ? "保存中…"
-                  : isAutoPostEnabled
-                    ? "稼働中"
-                    : "停止中"}
+      {/* ⑥ Account Basic Settings Card (Direct transplant of Auto-Threads AccountSettingsCard.tsx) */}
+      <section className="glass-panel-dashboard" style={{ marginBottom: "12px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        {/* Card Header + Linked Account + Profile Link */}
+        <div>
+          <h2 className="at-section-title" style={{ color: "#f8fafc", marginBottom: "10px" }}>
+            <Settings size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <span>アカウント基本設定</span>
+          </h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+            <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#f8fafc" }}>
+              {cleanHandle ? `@${cleanHandle}` : "アカウント"}
             </span>
+            {cleanHandle && (
+              <a
+                href={`https://x.com/${cleanHandle}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  fontSize: "0.76rem",
+                  color: "#60a5fa",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  textDecoration: "none",
+                  fontWeight: 600,
+                }}
+              >
+                プロフィール <ExternalLink size={13} />
+              </a>
+            )}
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isAutoPostEnabled}
-            aria-label="自動投稿を切り替え"
-            onClick={handleToggleAutoPost}
-            disabled={togglingPost}
-            className="at-switch"
-            data-checked={isAutoPostEnabled ? "true" : "false"}
+          {/* API Connection Status & Actions Box (Auto-Threads exact structure) */}
+          <div
+            style={{
+              background: "rgba(0, 0, 0, 0.3)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: "12px",
+              padding: "10px 12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
           >
-            <span className="at-switch-thumb" />
-          </button>
-        </div>
-
-        {/* Collapsible Schedule & Operation Settings (Auto-Threads AccountSettingsCard accordion pattern) */}
-        <div className="at-accordion" style={{ marginTop: "10px" }}>
-          <button
-            type="button"
-            onClick={() => setIsScheduleLinksOpen((prev) => !prev)}
-            aria-expanded={isScheduleLinksOpen}
-            className="at-accordion-trigger"
-          >
-            <span style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.8rem", fontWeight: 700, color: "#e2e8f0" }}>
-              <SlidersHorizontal size={14} color="#60a5fa" />
-              投稿時間・順序・予約設定
-            </span>
-            <ChevronDown
-              size={16}
-              color="#94a3b8"
-              style={{
-                transform: isScheduleLinksOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s ease",
-                flexShrink: 0,
-              }}
-            />
-          </button>
-          {isScheduleLinksOpen && (
-            <div className="at-accordion-body">
-              <div className="at-inline-link-list">
-                <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-inline-link-row">
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Clock size={14} color="#60a5fa" />
-                    <span>投稿時間設定（24時間グリッド・投稿順序・ゆらぎ）</span>
-                  </span>
-                  <span className="at-inline-link-arrow">開く →</span>
-                </Link>
-                <Link href={`/dashboard/accounts/${activeAccount.id}/queue`} className="at-inline-link-row">
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <CalendarClock size={14} color="#fbbf24" />
-                    <span>予約キュー</span>
-                  </span>
-                  <span className="at-inline-link-arrow">確認 →</span>
-                </Link>
-                <Link href={`/dashboard/accounts/${activeAccount.id}/logs`} className="at-inline-link-row">
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <ScrollText size={14} color="#93c5fd" />
-                    <span>投稿履歴・ログ</span>
-                  </span>
-                  <span className="at-inline-link-arrow">確認 →</span>
-                </Link>
-              </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#94a3b8" }}>API連携状態</span>
+              {activeAccount.hasCredentials ? (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: "#34d399",
+                    background: "rgba(16, 185, 129, 0.1)",
+                    border: "1px solid rgba(16, 185, 129, 0.3)",
+                    padding: "2px 10px",
+                    borderRadius: "9999px",
+                  }}
+                >
+                  <CheckCircle2 size={13} /> {providerLabel} 連携済
+                </span>
+              ) : (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    color: "#f87171",
+                    background: "rgba(239, 68, 68, 0.1)",
+                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                    padding: "2px 10px",
+                    borderRadius: "9999px",
+                  }}
+                >
+                  未連携
+                </span>
+              )}
             </div>
-          )}
-        </div>
-
-        {/* Collapsible API & Monthly Stats Row (Hidden by default to reduce clutter) */}
-        <div className="at-accordion" style={{ marginTop: "8px" }}>
-          <button
-            type="button"
-            onClick={() => setIsApiSectionOpen((prev) => !prev)}
-            aria-expanded={isApiSectionOpen}
-            className="at-accordion-trigger"
-          >
-            <span style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: 600, color: "#cbd5e1" }}>
-              <Activity size={13} color="#60a5fa" />
-              <span>{providerLabel}</span>
-              <span style={{ color: "rgba(255,255,255,0.22)" }}>|</span>
-              <span style={{ color: "#34d399" }}>成功 {successCount}</span>
-              <span style={{ color: "rgba(255,255,255,0.22)" }}>|</span>
-              <span style={{ color: failedCount > 0 ? "#f87171" : "#94a3b8" }}>失敗 {failedCount}</span>
-            </span>
-            <ChevronDown
-              size={15}
-              color="#94a3b8"
-              style={{
-                transform: isApiSectionOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s ease",
-                flexShrink: 0,
-              }}
-            />
-          </button>
-          {isApiSectionOpen && (
-            <div className="at-accordion-body" style={{ fontSize: "0.76rem", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <span>概算料金: <strong style={{ color: "#f8fafc" }}>{currentSummary?.monthlyStats?.estimatedCost || "公式BYOK（X社直接請求）"}</strong></span>
-              <Link href={`/dashboard/settings/${activeAccount.id}`} style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600 }}>
-                API設定を開く →
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+              <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-action-btn at-action-btn-primary">
+                API設定・変更
               </Link>
+              <button
+                type="button"
+                onClick={() => setIsApiSectionOpen((prev) => !prev)}
+                aria-expanded={isApiSectionOpen}
+                className="at-action-btn at-action-btn-ghost"
+              >
+                <Activity size={13} color="#60a5fa" />
+                実績 ({successCount})
+              </button>
+            </div>
+            {isApiSectionOpen && (
+              <div style={{ fontSize: "0.74rem", color: "#94a3b8", paddingTop: "6px", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "6px" }}>
+                <span>今月成功: <strong style={{ color: "#34d399" }}>{successCount}件</strong> / 失敗: <strong style={{ color: failedCount > 0 ? "#f87171" : "#94a3b8" }}>{failedCount}件</strong></span>
+                <span>概算: <strong style={{ color: "#f8fafc" }}>{currentSummary?.monthlyStats?.estimatedCost || "公式BYOK"}</strong></span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Auto Posting Settings Section (Exact Auto-Threads 18px heading + 20px icon + 56x32 ON/OFF pill button) */}
+        <div className="at-section-row">
+          <div className="at-section-header">
+            <h3 className="at-section-title" style={{ color: "#fcd34d" }}>
+              <Clock size={20} color="#fbbf24" style={{ flexShrink: 0 }} />
+              <span>自動投稿設定</span>
+            </h3>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isAutoPostEnabled}
+              aria-label="自動投稿を切り替え"
+              onClick={handleToggleAutoPost}
+              disabled={togglingPost}
+              className="at-onoff-pill"
+              data-checked={isAutoPostEnabled ? "true" : "false"}
+            >
+              {togglingPost ? "…" : isAutoPostEnabled ? "ON" : "OFF"}
+            </button>
+          </div>
+
+          {toggleFeedback && (
+            <div style={{ fontSize: "0.74rem", marginTop: "6px", fontWeight: 600, color: toggleFeedback.type === "success" ? "#34d399" : "#f87171" }}>
+              {toggleFeedback.text}
             </div>
           )}
+
+          {/* Collapsible 24h Schedule / Order / Queue / Logs (Auto-Threads AccountSettingsCard pattern) */}
+          <div className="at-accordion" style={{ marginTop: "10px" }}>
+            <button
+              type="button"
+              onClick={() => setIsScheduleLinksOpen((prev) => !prev)}
+              aria-expanded={isScheduleLinksOpen}
+              className="at-accordion-trigger"
+            >
+              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#e2e8f0", display: "flex", alignItems: "center", gap: "6px" }}>
+                <Clock size={14} color="#60a5fa" />
+                時間別投稿設定（24時間）・予約
+              </span>
+              <ChevronDown
+                size={16}
+                color="#94a3b8"
+                style={{ transform: isScheduleLinksOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s ease", flexShrink: 0 }}
+              />
+            </button>
+            {isScheduleLinksOpen && (
+              <div className="at-accordion-body">
+                <div className="at-inline-link-list">
+                  <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-inline-link-row">
+                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <Clock size={14} color="#60a5fa" />
+                      <span>投稿時間・順序・揺らぎ設定</span>
+                    </span>
+                    <span className="at-inline-link-arrow">開く →</span>
+                  </Link>
+                  <Link href={`/dashboard/accounts/${activeAccount.id}/queue`} className="at-inline-link-row">
+                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <CalendarClock size={14} color="#fbbf24" />
+                      <span>予約キュー</span>
+                    </span>
+                    <span className="at-inline-link-arrow">確認 →</span>
+                  </Link>
+                  <Link href={`/dashboard/accounts/${activeAccount.id}/logs`} className="at-inline-link-row">
+                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <ScrollText size={14} color="#93c5fd" />
+                      <span>投稿履歴ログ</span>
+                    </span>
+                    <span className="at-inline-link-arrow">確認 →</span>
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Past Post Auto-Delete Row (Links to existing Account Settings) */}
+        <div className="at-section-row">
+          <div className="at-section-header">
+            <h3 className="at-section-title" style={{ color: "#fda4af" }}>
+              <Trash2 size={20} color="#fb7185" style={{ flexShrink: 0 }} />
+              <span>過去投稿削除機能</span>
+            </h3>
+            <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-inline-link-arrow" style={{ fontSize: "0.78rem", textDecoration: "none", fontWeight: 600 }}>
+              設定 →
+            </Link>
+          </div>
+        </div>
+
+        {/* Auto Self-Reply Row (Links to existing Stock / Settings) */}
+        <div className="at-section-row">
+          <div className="at-section-header">
+            <h3 className="at-section-title" style={{ color: "#93c5fd" }}>
+              <Sparkles size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+              <span>自動自己リプ設定</span>
+            </h3>
+            <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-inline-link-arrow" style={{ fontSize: "0.78rem", textDecoration: "none", fontWeight: 600 }}>
+              管理 →
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* Auto-Threads Collapsible Stock Section (Default collapsed like Auto-Threads) */}
+      {/* ⑦ Collapsible Stock List Section (Direct transplant of Auto-Threads "ストック中のネタ一覧") */}
       <section className="at-accordion-card">
         <button
           type="button"
@@ -617,32 +751,25 @@ export default function DashboardClient({
           aria-expanded={isStockSectionOpen}
           className="at-accordion-card-trigger"
         >
-          <span style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.95rem", fontWeight: 700, color: "#f8fafc", minWidth: 0 }}>
-            <MessageSquare size={17} color="#60a5fa" style={{ flexShrink: 0 }} />
+          <span style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1rem", fontWeight: 700, color: "#f8fafc", minWidth: 0 }}>
+            <MessageSquare size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              投稿ストック一覧 (未投稿 {unpostedStockCount}件)
+              ストック中のネタ一覧 ({totalStockCount}件)
             </span>
           </span>
           <ChevronDown
-            size={18}
+            size={20}
             color="#94a3b8"
-            style={{
-              transform: isStockSectionOpen ? "rotate(180deg)" : "rotate(0deg)",
-              transition: "transform 0.2s ease",
-              flexShrink: 0,
-            }}
+            style={{ transform: isStockSectionOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s ease", flexShrink: 0 }}
           />
         </button>
         {isStockSectionOpen && (
           <div className="at-accordion-card-body">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "10px", fontSize: "0.78rem", color: "var(--text-muted)" }}>
-              <span>未投稿: <strong style={{ color: "#60a5fa" }}>{unpostedStockCount}件</strong> / 投稿済: <strong style={{ color: "#f8fafc" }}>{postedStockCount}件</strong> / 合計: <strong style={{ color: "#cbd5e1" }}>{totalStockCount}件</strong></span>
-            </div>
             <div className="at-inline-link-list">
               <Link href={`/dashboard/accounts/${activeAccount.id}/stock`} className="at-inline-link-row">
                 <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <FileText size={15} color="#34d399" />
-                  <span>ストック管理・CSVインポート・編集・全件お掃除</span>
+                  <span>一覧・検索・編集・削除・CSV・全件お掃除</span>
                 </span>
                 <span className="at-inline-link-arrow">開く →</span>
               </Link>
