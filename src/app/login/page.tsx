@@ -77,11 +77,11 @@ function LoginForm() {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '32px' }}>
           <div style={{ 
             width: '56px', height: '56px', 
-            background: 'linear-gradient(135deg, #8b5cf6, #22d3ee)', 
+            background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
             borderRadius: '16px', 
             display: 'flex', alignItems: 'center', justifyContent: 'center', 
             color: 'white', fontWeight: '800', fontSize: '1.5rem',
-            boxShadow: '0 8px 24px rgba(139, 92, 246, 0.35)',
+            boxShadow: '0 10px 25px rgba(52, 211, 153, 0.35)',
             marginBottom: '14px'
           }}>
             XD
@@ -146,10 +146,10 @@ function LoginForm() {
           
           <button type="submit" disabled={isLoading} style={{ 
             marginTop: '12px', width: '100%', padding: '14px', 
-            background: 'var(--primary)', 
+            background: 'linear-gradient(135deg, #60a5fa, #34d399)', 
             color: 'white', fontWeight: '700', fontSize: '1rem',
-            borderRadius: '12px', border: '1px solid rgba(167, 139, 250, 0.35)', cursor: 'pointer',
-            boxShadow: '0 0 20px rgba(139, 92, 246, 0.32)',
+            borderRadius: '12px', border: 'none', cursor: 'pointer',
+            boxShadow: '0 8px 25px rgba(52, 211, 153, 0.35)',
             transition: 'all 0.2s ease'
           }}>
             {isLoading ? 'ログイン中...' : 'ログイン'}

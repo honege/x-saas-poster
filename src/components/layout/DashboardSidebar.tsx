@@ -208,7 +208,7 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
                 >
                   <Icon
                     size={18}
-                    style={{ color: isActive ? "#c4b5fd" : "#a78bfa", flexShrink: 0 }}
+                    style={{ color: isActive ? "#60a5fa" : "#94a3b8", flexShrink: 0 }}
                   />
                   <span>{item.name}</span>
                 </Link>
@@ -261,9 +261,9 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
             <span
               style={{
                 fontWeight: 700,
-                background: "rgba(124, 58, 237, 0.2)",
-                border: "1px solid rgba(139, 92, 246, 0.35)",
-                color: "#c4b5fd",
+                background: "rgba(59, 130, 246, 0.2)",
+                border: "1px solid rgba(59, 130, 246, 0.35)",
+                color: "#60a5fa",
                 padding: "2px 8px",
                 borderRadius: "6px",
               }}
@@ -293,12 +293,12 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
                 width: "32px",
                 height: "32px",
                 borderRadius: "9999px",
-                background: "rgba(124, 58, 237, 0.22)",
-                border: "1px solid rgba(139, 92, 246, 0.35)",
+                background: "#3b82f6",
+                border: "1px solid rgba(96, 165, 250, 0.4)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#c4b5fd",
+                color: "#ffffff",
                 flexShrink: 0,
               }}
             >

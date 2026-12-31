@@ -83,7 +83,7 @@ export default function SettingsPageShell({ paramAccountId }: { paramAccountId: 
     <main className="container" style={{ padding: "20px 10px", maxWidth: "700px", margin: "0 auto" }}>
       <div className="flex" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: "16px", gap: "10px", flexWrap: "wrap" }}>
         <h1 style={{ fontSize: "1.25rem", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <Settings size={18} color="#a78bfa" />
+          <Settings size={18} color="#60a5fa" />
           アカウント設定
           <span style={{ fontSize: "0.9rem", color: "var(--text-muted)", fontWeight: 500 }}>
             {account.handle ? `@${String(account.handle).replace(/^@/, "")}` : ""}

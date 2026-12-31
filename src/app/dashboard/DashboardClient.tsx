@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
-  FlaskConical,
   Settings,
   FileText,
   Clock,
@@ -387,8 +386,8 @@ export default function DashboardClient({
             height: "100%",
             background: activeAccount.isActive
               ? isAutoPostEnabled
-                ? "linear-gradient(to bottom, #10b981, #34d399)"
-                : "linear-gradient(to bottom, #8b5cf6, #22d3ee)"
+                ? "#10b981"
+                : "#60a5fa"
               : "#64748b",
             transition: "background 0.2s ease",
           }}
@@ -456,35 +455,18 @@ export default function DashboardClient({
             </div>
           </div>
 
-          {/* Test Post & Basic Settings Action Buttons */}
+          {/* Basic Settings Action Button */}
           <div className="account-header-actions">
-            <Link
-              href={`/dashboard/settings/${activeAccount.id}#test-post`}
-              className="btn"
-              style={{
-                background: "rgba(124, 58, 237, 0.18)",
-                color: "#c4b5fd",
-                border: "1px solid rgba(139, 92, 246, 0.35)",
-                padding: "7px 12px",
-                borderRadius: "10px",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              <FlaskConical size={14} />
-              テスト投稿
-            </Link>
             <Link
               href={`/dashboard/settings/${activeAccount.id}`}
               className="btn"
               style={{
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                color: "#e5e7eb",
-                padding: "7px 12px",
+                background: "rgba(59, 130, 246, 0.15)",
+                border: "1px solid rgba(59, 130, 246, 0.35)",
+                color: "#93c5fd",
+                padding: "7px 14px",
                 borderRadius: "10px",
-                fontSize: "0.8rem",
+                fontSize: "0.82rem",
                 fontWeight: 600,
                 whiteSpace: "nowrap",
               }}
@@ -567,7 +549,7 @@ export default function DashboardClient({
           {/* Stat 1: Unposted Stock */}
           <div className="dashboard-stat-card">
             <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "3px", display: "flex", alignItems: "center", gap: "5px" }}>
-              <FileText size={12} color="#a78bfa" />
+              <FileText size={12} color="#60a5fa" />
               未投稿ストック
             </div>
             <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#fff", lineHeight: 1.2 }}>
@@ -590,7 +572,7 @@ export default function DashboardClient({
           {/* Stat 2: Posted Stock */}
           <div className="dashboard-stat-card">
             <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "3px", display: "flex", alignItems: "center", gap: "5px" }}>
-              <Layers size={12} color="#22d3ee" />
+              <Layers size={12} color="#34d399" />
               投稿済み
             </div>
             <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#fff", lineHeight: 1.2 }}>
@@ -650,7 +632,7 @@ export default function DashboardClient({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <span style={{ color: "#c4b5fd", fontWeight: 700 }}>
+            <span style={{ color: "#60a5fa", fontWeight: 700 }}>
               {currentSummary?.postingApiProvider === "TWITTER_APIS" ? "TwitterAPIs" : "X公式API"}
             </span>
             <span style={{ color: "rgba(255,255,255,0.18)" }}>|</span>
@@ -684,7 +666,7 @@ export default function DashboardClient({
               gap: "6px",
             }}
           >
-            <Rocket size={14} color="#a78bfa" />
+            <Rocket size={14} color="#60a5fa" />
             メインメニュー
           </h3>
           <div className="dashboard-action-grid">
@@ -711,15 +693,15 @@ export default function DashboardClient({
               href={`/dashboard/settings/${activeAccount.id}`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(124, 58, 237, 0.1)",
-                borderColor: "rgba(139, 92, 246, 0.28)",
+                background: "rgba(59, 130, 246, 0.12)",
+                borderColor: "rgba(59, 130, 246, 0.3)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Clock size={16} color="#a78bfa" />
+                <Clock size={16} color="#60a5fa" />
                 <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>投稿時間設定</span>
               </div>
-              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+              <span style={{ fontSize: "0.76rem", color: "#94a3b8", lineHeight: 1.35 }}>
                 24時間グリッド・投稿順序・揺らぎ
               </span>
             </Link>
@@ -737,7 +719,7 @@ export default function DashboardClient({
                 <CalendarClock size={16} color="#fbbf24" />
                 <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>予約キュー</span>
               </div>
-              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+              <span style={{ fontSize: "0.76rem", color: "#94a3b8", lineHeight: 1.35 }}>
                 実行待機Job・スケジュール確認
               </span>
             </Link>
@@ -747,15 +729,15 @@ export default function DashboardClient({
               href={`/dashboard/accounts/${activeAccount.id}/logs`}
               className="dashboard-action-card"
               style={{
-                background: "rgba(34, 211, 238, 0.07)",
-                borderColor: "rgba(34, 211, 238, 0.24)",
+                background: "rgba(59, 130, 246, 0.08)",
+                borderColor: "rgba(96, 165, 250, 0.26)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <ScrollText size={16} color="#22d3ee" />
+                <ScrollText size={16} color="#93c5fd" />
                 <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#fff" }}>履歴ログ</span>
               </div>
-              <span style={{ fontSize: "0.76rem", color: "#9ca3af", lineHeight: 1.35 }}>
+              <span style={{ fontSize: "0.76rem", color: "#94a3b8", lineHeight: 1.35 }}>
                 成功・失敗ログ・自動削除結果
               </span>
             </Link>
@@ -783,7 +765,7 @@ export default function DashboardClient({
               gap: "6px",
             }}
           >
-            <Target size={14} color="#a78bfa" />
+            <Target size={14} color="#60a5fa" />
             追撃ターゲット・リプライ監視（保留中）
           </summary>
           <div

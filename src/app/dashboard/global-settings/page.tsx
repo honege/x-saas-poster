@@ -56,7 +56,7 @@ export default function GlobalSettingsPage() {
       >
         <div>
           <h1 style={{ fontSize: "1.3rem", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-            <Settings2 size={18} color="#a78bfa" />
+            <Settings2 size={18} color="#60a5fa" />
             一括設定
           </h1>
           <p
