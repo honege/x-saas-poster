@@ -1,6 +1,6 @@
 "use client";
 
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signIn, signOut, useSession, getCsrfToken } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
@@ -42,28 +42,50 @@ function LoginForm() {
     }
 
     if (status === "authenticated") {
-      router.push("/dashboard");
+      router.replace("/dashboard");
     }
   }, [status, router, isInvalidSession, sessionInvalidated, errorParam]);
 
+  // 3. Prefetch dashboard route & warm CSRF token while user types credentials
+  useEffect(() => {
+    router.prefetch("/dashboard");
+    getCsrfToken().catch(() => {});
+  }, [router]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
     setError("");
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    const res = await signIn("credentials", {
-      email: normalizedEmail,
-      password,
-      redirect: false,
-    });
+    try {
+      const res = await Promise.race([
+        signIn("credentials", {
+          email: normalizedEmail,
+          password,
+          redirect: false,
+        }),
+        new Promise<undefined>((_, reject) =>
+          setTimeout(() => reject(new Error("LOGIN_TIMEOUT")), 15000)
+        ),
+      ]);
 
-    if (res?.error) {
-      setError("メールアドレスまたはパスワードが間違っています。");
-      setIsLoading(false);
-    } else {
+      if (!res || res.error) {
+        setError("メールアドレスまたはパスワードが間違っています。");
+        setIsLoading(false);
+        return;
+      }
+
       router.replace("/dashboard");
+    } catch (err: any) {
+      setError(
+        err?.message === "LOGIN_TIMEOUT"
+          ? "ログイン処理がタイムアウトしました。通信状況を確認して再度お試しください。"
+          : "通信エラーが発生しました。再度お試しください。"
+      );
+      setIsLoading(false);
     }
   };
 

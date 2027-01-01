@@ -1,18 +1,14 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import DashboardClient, { AccountSummaryData } from "./DashboardClient";
+import DashboardClient from "./DashboardClient";
 import { useAccount } from "@/components/AccountContext";
 
 function DashboardPageInner() {
   const searchParams = useSearchParams();
   const { accounts, selectedAccountId, loading } = useAccount();
-  const [initialSummary, setInitialSummary] = useState<AccountSummaryData | null>(
-    null
-  );
-  const [summaryLoaded, setSummaryLoaded] = useState(false);
 
   const queryAccountId = searchParams?.get("accountId") || "";
   const effectiveAccountId =
@@ -25,29 +21,7 @@ function DashboardPageInner() {
     accounts[0]?.id ||
     "";
 
-  useEffect(() => {
-    if (!effectiveAccountId) {
-      if (!loading) setSummaryLoaded(true);
-      return;
-    }
-    let cancelled = false;
-    fetch(`/api/accounts/${encodeURIComponent(effectiveAccountId)}/summary`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled) {
-          setInitialSummary(data);
-          setSummaryLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSummaryLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [effectiveAccountId, loading]);
-
-  if (loading || (!summaryLoaded && accounts.length > 0)) {
+  if (loading) {
     return (
       <main className="dashboard-main-container">
         <div
@@ -113,11 +87,12 @@ function DashboardPageInner() {
       }
     : null;
 
+  // Render DashboardClient IMMEDIATELY without blocking on /summary (eliminates serial waterfall & duplicate fetch)
   return (
     <DashboardClient
       initialAccounts={accounts}
       initialSelectedAccountId={effectiveAccountId}
-      initialSummary={initialSummary}
+      initialSummary={null}
       oauthNotification={oauthNotification}
     />
   );

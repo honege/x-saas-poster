@@ -16,33 +16,19 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     subscriptionTier: string;
   } | null>(null);
 
+  // Start fetching accounts IMMEDIATELY on mount (parallel with useSession — eliminates serial waterfall)
   useEffect(() => {
-    if (status === "loading") return;
-
-    if (status === "unauthenticated" || !session?.user) {
-      router.replace("/login");
-      return;
-    }
-
-    if (!(session.user as any).id || (session as any).invalidUser) {
-      router.replace("/login?error=SessionExpired");
-      return;
-    }
-
-    setUserMeta({
-      name: session.user.name,
-      email: session.user.email,
-      subscriptionTier: (session.user as any).subscriptionTier || "FREE",
-    });
-
     let cancelled = false;
     fetch("/api/accounts")
       .then(async (res) => {
         if (res.status === 401) {
-          router.replace("/login?error=SessionExpired");
+          if (!cancelled) router.replace("/login");
           return;
         }
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setAccounts([]);
+          return;
+        }
         const data = await res.json();
         if (cancelled || !Array.isArray(data)) return;
         const todayJst = new Date().toLocaleDateString("en-CA", {
@@ -69,10 +55,29 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         console.error("[DashboardLayout] failed to fetch accounts:", err);
         if (!cancelled) setAccounts([]);
       });
-
     return () => {
       cancelled = true;
     };
+  }, [router]);
+
+  useEffect(() => {
+    if (status === "loading") return;
+
+    if (status === "unauthenticated" || !session?.user) {
+      router.replace("/login");
+      return;
+    }
+
+    if (!(session.user as any).id || (session as any).invalidUser) {
+      router.replace("/login?error=SessionExpired");
+      return;
+    }
+
+    setUserMeta({
+      name: session.user.name,
+      email: session.user.email,
+      subscriptionTier: (session.user as any).subscriptionTier || "FREE",
+    });
   }, [status, session, router]);
 
   if (status === "loading" || !userMeta || accounts === null) {
