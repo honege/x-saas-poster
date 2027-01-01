@@ -3,6 +3,7 @@ import "./globals.css";
 import GlobalFooterWrapper from "@/components/layout/GlobalFooterWrapper";
 import { NextAuthProvider } from "@/components/NextAuthProvider";
 import GlobalHeaderWrapper from "@/components/layout/GlobalHeaderWrapper";
+import PublicOrDashboardShell from "@/components/layout/PublicOrDashboardShell";
 
 export const viewport: Viewport = {
   themeColor: "#0f172a",
@@ -64,9 +65,9 @@ export default function RootLayout({
       <body style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <NextAuthProvider>
           <GlobalHeaderWrapper />
-          <div style={{ flex: 1 }}>
+          <PublicOrDashboardShell>
             {children}
-          </div>
+          </PublicOrDashboardShell>
           <GlobalFooterWrapper />
         </NextAuthProvider>
       </body>
