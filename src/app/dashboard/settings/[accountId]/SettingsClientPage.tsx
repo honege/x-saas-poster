@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ScheduleSettingsPanel from "./ScheduleSettingsPanel";
 import TwitterApisKowaiTestPanel from "./TwitterApisKowaiTestPanel";
+import { useAccount } from "@/components/AccountContext";
 
 type SettingsClientPageProps = {
   account: any;
@@ -21,6 +22,7 @@ export default function SettingsClientPage({
   stockSummary = { unposted: 0, total: 0 },
 }: SettingsClientPageProps) {
   const router = useRouter();
+  const { updateAccountState } = useAccount();
   const [isLoading, setIsLoading] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
 
@@ -269,6 +271,11 @@ export default function SettingsClientPage({
         }
         setTwitterApisApiKey("");
         setTwitterApiIoApiKey("");
+        const confirmedDisplayName: string | null =
+          savedData && "displayName" in savedData
+            ? (savedData.displayName ?? null)
+            : (displayName.trim() || null);
+        updateAccountState(accountId, { displayName: confirmedDisplayName });
 
         if (didSubmitNewApiKey) {
           setSaveSuccessMessage("✓ APIキーを保存しました");

@@ -16,7 +16,7 @@ import { useAccount, XAccountSummary } from "@/components/AccountContext";
 import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
 import { DashboardAutoPostSection } from "@/components/settings/DashboardAutoPostSection";
-import { formatAccountLabel, formatAccountShortLabel } from "@/lib/accountLabel";
+import { formatAccountShortLabel } from "@/lib/accountLabel";
 
 export type AccountStats = {
   unpostedStockCount: number;
@@ -129,6 +129,57 @@ export default function DashboardClient({
   const [toggleFeedback, setToggleFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [isApiSectionOpen, setIsApiSectionOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [displayNameInput, setDisplayNameInput] = useState<string>(() => activeAccount?.displayName || "");
+  const [savingDisplayName, setSavingDisplayName] = useState(false);
+  const [displayNameMsg, setDisplayNameMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const displayNameTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setDisplayNameInput(activeAccount?.displayName || "");
+    setDisplayNameMsg(null);
+  }, [activeAccountId, activeAccount?.displayName]);
+
+  const handleSaveDisplayName = async () => {
+    if (!activeAccount || savingDisplayName) return;
+    const targetAccountId = activeAccount.id;
+    displayNameTargetRef.current = targetAccountId;
+    const trimmed = displayNameInput.trim();
+    setSavingDisplayName(true);
+    setDisplayNameMsg(null);
+    try {
+      const res = await fetch(`/api/accounts/${targetAccountId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: trimmed }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const confirmed: string | null =
+          data && "displayName" in data ? (data.displayName ?? null) : (trimmed || null);
+        updateAccountState(targetAccountId, { displayName: confirmed });
+        if (displayNameTargetRef.current === targetAccountId) {
+          setDisplayNameInput(confirmed || "");
+          setDisplayNameMsg({ text: "保存しました", type: "success" });
+          setTimeout(() => {
+            setDisplayNameMsg((prev) => (prev?.type === "success" ? null : prev));
+          }, 2500);
+        }
+      } else {
+        const errData = await res.json().catch(() => null);
+        if (displayNameTargetRef.current === targetAccountId) {
+          setDisplayNameMsg({ text: errData?.error || "保存に失敗しました", type: "error" });
+        }
+      }
+    } catch {
+      if (displayNameTargetRef.current === targetAccountId) {
+        setDisplayNameMsg({ text: "通信エラーが発生しました", type: "error" });
+      }
+    } finally {
+      if (displayNameTargetRef.current === targetAccountId) {
+        setSavingDisplayName(false);
+      }
+    }
+  };
 
   const handleDeleteAccount = async () => {
     if (!activeAccount || isDeletingAccount) return;
@@ -555,30 +606,105 @@ export default function DashboardClient({
             <Settings size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
             <span>アカウント基本設定</span>
           </h2>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "nowrap", marginBottom: "10px" }}>
-            <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-              {formatAccountLabel(activeAccount)}
-            </span>
-            {cleanHandle && (
-              <a
-                href={`https://x.com/${cleanHandle}`}
-                target="_blank"
-                rel="noreferrer"
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <input
+                type="text"
+                maxLength={100}
+                value={displayNameInput}
+                onChange={(e) => setDisplayNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleSaveDisplayName();
+                  }
+                }}
+                placeholder="管理用表示名（任意）"
+                aria-label="アカウント表示名"
+                disabled={savingDisplayName}
                 style={{
-                  fontSize: "0.76rem",
-                  color: "#60a5fa",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  textDecoration: "none",
-                  fontWeight: 600,
+                  flex: 1,
+                  minWidth: 0,
+                  height: "34px",
+                  padding: "0 10px",
+                  borderRadius: "8px",
+                  background: "rgba(15, 23, 42, 0.7)",
+                  border: "1px solid rgba(255, 255, 255, 0.14)",
+                  color: "#f8fafc",
+                  fontSize: "0.84rem",
+                  outline: "none",
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleSaveDisplayName}
+                disabled={savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")}
+                style={{
+                  height: "34px",
+                  padding: "0 12px",
+                  borderRadius: "8px",
+                  background:
+                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
+                      ? "rgba(59, 130, 246, 0.25)"
+                      : "#3b82f6",
+                  border: "1px solid rgba(96, 165, 250, 0.45)",
+                  color:
+                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
+                      ? "#94a3b8"
+                      : "#ffffff",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
                   whiteSpace: "nowrap",
                   flexShrink: 0,
+                  cursor:
+                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
+                      ? "default"
+                      : "pointer",
                 }}
               >
-                プロフィール <ExternalLink size={13} />
-              </a>
-            )}
+                {savingDisplayName ? "保存中…" : "保存"}
+              </button>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "nowrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                <span style={{ fontSize: "0.76rem", color: "#94a3b8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {cleanHandle ? `@${cleanHandle}` : activeAccount.handle}
+                </span>
+                {displayNameMsg && (
+                  <span
+                    style={{
+                      fontSize: "0.72rem",
+                      fontWeight: 600,
+                      color: displayNameMsg.type === "success" ? "#34d399" : "#f87171",
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {displayNameMsg.text}
+                  </span>
+                )}
+              </div>
+              {cleanHandle && (
+                <a
+                  href={`https://x.com/${cleanHandle}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    fontSize: "0.76rem",
+                    color: "#60a5fa",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    textDecoration: "none",
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  プロフィール <ExternalLink size={13} />
+                </a>
+              )}
+            </div>
           </div>
 
           {/* API Connection Status & Actions Box (Auto-Threads exact structure) */}
