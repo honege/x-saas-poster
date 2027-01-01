@@ -49,6 +49,8 @@ type Props = {
   accountId: string;
   accounts?: XAccountSummary[];
   totalStockCount: number;
+  defaultOpen?: boolean;
+  refreshKey?: number;
   onCountsChanged?: () => void;
 };
 
@@ -99,8 +101,15 @@ function getStockTypeMeta(st?: string): { label: string; bg: string; border: str
   };
 }
 
-export function DashboardStockAccordion({ accountId, accounts = [], totalStockCount, onCountsChanged }: Props) {
-  const [isOpen, setIsOpen] = useState(false);
+export function DashboardStockAccordion({
+  accountId,
+  accounts = [],
+  totalStockCount,
+  defaultOpen = false,
+  refreshKey = 0,
+  onCountsChanged,
+}: Props) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [filter, setFilter] = useState<"pending" | "posted" | "all">("pending");
   const [stockTypeFilter, setStockTypeFilter] = useState<"ALL" | StockType>("ALL");
   const [searchInput, setSearchInput] = useState("");
@@ -237,6 +246,19 @@ export function DashboardStockAccordion({ accountId, accounts = [], totalStockCo
     if (!isOpen || !accountId) return;
     fetchPage(accountId, filter, stockTypeFilter, searchQuery, pageSize, page, false);
   }, [isOpen, accountId, filter, stockTypeFilter, searchQuery, pageSize, page, fetchPage]);
+
+  // External cache invalidation trigger (e.g. after CSV import, manual add, or 全件お掃除)
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      clearAccountCache(accountId);
+      setSelectedIds([]);
+      if (isOpen && accountId) {
+        fetchPage(accountId, filter, stockTypeFilter, searchQuery, pageSize, 1, true);
+      }
+    }
+  }, [refreshKey, accountId, isOpen, filter, stockTypeFilter, searchQuery, pageSize, clearAccountCache, fetchPage]);
 
   // Debounce search input
   useEffect(() => {

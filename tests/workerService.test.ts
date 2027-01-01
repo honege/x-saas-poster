@@ -12,6 +12,8 @@ describe("X-Driver Phase 2: Job Queue Worker Service Tests", () => {
           id: "acc-1",
           userId: "user-1",
           handle: "@testuser",
+          isActive: true,
+          normalPostEnabled: true,
           apiKey: "k1",
           apiSecret: "s1",
           accessToken: "t1",

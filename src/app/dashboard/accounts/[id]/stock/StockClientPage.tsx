@@ -6,6 +6,7 @@ import { useAccount } from "@/components/AccountContext";
 import { CsvImportModal } from "@/components/stock/CsvImportModal";
 import { MediaAttachmentEditor } from "@/components/stock/MediaAttachmentEditor";
 import { PostImportModal } from "@/components/stock/PostImportModal";
+import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
 import {
   cleanupUnreferencedUploadedMedia,
   parseStockMediaItems,
@@ -1297,532 +1298,64 @@ export default function StockClientPage({
         </div>
       </form>
 
-      {/* Stock List Section */}
-      <div className="glass-panel" style={{ padding: "24px", borderRadius: "12px" }}>
-        {/* Header with Stats & Actions */}
+      {/* Stock List Section (Unified with DashboardStockAccordion) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <div
           style={{
             display: "flex",
-            justifyContent: "space-between",
+            justifyContent: "flex-end",
             alignItems: "center",
-            marginBottom: "20px",
-            flexWrap: "wrap",
-            gap: "16px",
-          }}
-        >
-          <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: "bold", color: "#fff", display: "flex", alignItems: "center", gap: "10px" }}>
-              <span>📝 投稿ストック一覧</span>
-              <span
-                style={{
-                  backgroundColor: "rgba(59, 130, 246, 0.2)",
-                  color: "#60a5fa",
-                  padding: "2px 10px",
-                  borderRadius: "12px",
-                  fontSize: "0.85rem",
-                  fontWeight: "bold",
-                }}
-              >
-                合計 {counts.total}件
-              </span>
-            </h2>
-            <div style={{ display: "flex", gap: "12px", marginTop: "6px", fontSize: "0.85rem" }}>
-              <span style={{ color: "#34d399" }}>● 未投稿: {pendingCount}件</span>
-              <span style={{ color: "#f87171" }}>● 投稿済み: {postedCount}件</span>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-            {/* Page Size Switcher (5 / 10 / 20) */}
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>表示件数:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  const newPs = Number(e.target.value);
-                  setPageSize(newPs);
-                  setPage(1);
-                  fetchStocks(activeAccountId, 1, newPs, filter, searchQuery);
-                }}
-                style={{
-                  padding: "6px 8px",
-                  borderRadius: "6px",
-                  background: "rgba(0,0,0,0.4)",
-                  border: "1px solid rgba(255,255,255,0.2)",
-                  color: "#fff",
-                  fontSize: "0.85rem",
-                  cursor: "pointer",
-                }}
-              >
-                <option value={5}>5件</option>
-                <option value={10}>10件</option>
-                <option value={20}>20件</option>
-              </select>
-            </div>
-
-            <button
-              onClick={() => setIsCsvModalOpen(true)}
-              style={{
-                padding: "8px 14px",
-                borderRadius: "8px",
-                background: "rgba(255, 255, 255, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                color: "#fff",
-                fontSize: "0.85rem",
-                cursor: "pointer",
-              }}
-            >
-              ＋ CSVインポート
-            </button>
-            <button
-              onClick={clearAllStocks}
-              disabled={isClearingAll || counts.total === 0}
-              style={{
-                padding: "8px 14px",
-                borderRadius: "8px",
-                background: "rgba(239, 68, 68, 0.1)",
-                border: "1px solid rgba(239, 68, 68, 0.3)",
-                color: "#f87171",
-                fontSize: "0.85rem",
-                cursor: isClearingAll || counts.total === 0 ? "not-allowed" : "pointer",
-              }}
-            >
-              {isClearingAll ? "お掃除中..." : "🧹 全件お掃除"}
-            </button>
-          </div>
-        </div>
-
-        {/* Filter and Search Bar */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "12px",
-            marginBottom: "16px",
+            gap: "8px",
             flexWrap: "wrap",
           }}
         >
-          {/* Filter Tabs */}
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-            <button
-              onClick={() => {
-                setFilter("pending");
-                setPage(1);
-                fetchStocks(activeAccountId, 1, pageSize, "pending", searchQuery);
-              }}
-              style={{
-                padding: "6px 14px",
-                borderRadius: "6px",
-                border: "none",
-                fontSize: "0.85rem",
-                fontWeight: "bold",
-                cursor: "pointer",
-                background: filter === "pending" ? "#2563eb" : "rgba(255,255,255,0.05)",
-                color: "#fff",
-              }}
-            >
-              未投稿 ({pendingCount})
-            </button>
-            <button
-              onClick={() => {
-                setFilter("posted");
-                setPage(1);
-                fetchStocks(activeAccountId, 1, pageSize, "posted", searchQuery);
-              }}
-              style={{
-                padding: "6px 14px",
-                borderRadius: "6px",
-                border: "none",
-                fontSize: "0.85rem",
-                fontWeight: "bold",
-                cursor: "pointer",
-                background: filter === "posted" ? "#2563eb" : "rgba(255,255,255,0.05)",
-                color: "#fff",
-              }}
-            >
-              投稿済み ({postedCount})
-            </button>
-            <button
-              onClick={() => {
-                setFilter("all");
-                setPage(1);
-                fetchStocks(activeAccountId, 1, pageSize, "all", searchQuery);
-              }}
-              style={{
-                padding: "6px 14px",
-                borderRadius: "6px",
-                border: "none",
-                fontSize: "0.85rem",
-                fontWeight: "bold",
-                cursor: "pointer",
-                background: filter === "all" ? "#2563eb" : "rgba(255,255,255,0.05)",
-                color: "#fff",
-              }}
-            >
-              すべて ({counts.total})
-            </button>
-          </div>
-
-          {/* Search Input */}
-          <div style={{ flex: 1, minWidth: "180px", maxWidth: "320px" }}>
-            <input
-              type="text"
-              placeholder="🔍 投稿文を検索..."
-              value={searchQuery}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSearchQuery(val);
-                setPage(1);
-                fetchStocks(activeAccountId, 1, pageSize, filter, val);
-              }}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: "6px",
-                background: "rgba(0,0,0,0.3)",
-                border: "1px solid rgba(255,255,255,0.1)",
-                color: "#fff",
-                fontSize: "0.85rem",
-                boxSizing: "border-box",
-              }}
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsCsvModalOpen(true)}
+            style={{
+              padding: "8px 14px",
+              borderRadius: "10px",
+              background: "rgba(255, 255, 255, 0.08)",
+              border: "1px solid rgba(255, 255, 255, 0.15)",
+              color: "#fff",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            ＋ CSVインポート
+          </button>
+          <button
+            type="button"
+            onClick={clearAllStocks}
+            disabled={isClearingAll || counts.total === 0}
+            style={{
+              padding: "8px 14px",
+              borderRadius: "10px",
+              background: "rgba(239, 68, 68, 0.1)",
+              border: "1px solid rgba(239, 68, 68, 0.3)",
+              color: "#f87171",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: isClearingAll || counts.total === 0 ? "not-allowed" : "pointer",
+            }}
+          >
+            {isClearingAll ? "お掃除中..." : "🧹 全件お掃除"}
+          </button>
         </div>
 
-        {/* Stock Items List */}
-        {loading ? (
-          <p style={{ textAlign: "center", color: "#a1a1aa", padding: "40px" }}>
-            ⏳ 読み込み中...
-          </p>
-        ) : stocks.length === 0 ? (
-          <div
-            style={{
-              padding: "40px",
-              textAlign: "center",
-              background: "rgba(255, 255, 255, 0.02)",
-              borderRadius: "8px",
-              border: "1px dashed rgba(255, 255, 255, 0.1)",
-            }}
-          >
-            <p style={{ color: "#a1a1aa", fontSize: "0.95rem" }}>
-              該当するストックはありません。
-            </p>
-            <button
-              onClick={() => setIsCsvModalOpen(true)}
-              style={{
-                marginTop: "12px",
-                padding: "8px 16px",
-                borderRadius: "6px",
-                background: "rgba(59, 130, 246, 0.2)",
-                color: "#60a5fa",
-                border: "1px solid rgba(59, 130, 246, 0.4)",
-                cursor: "pointer",
-                fontSize: "0.85rem",
-              }}
-            >
-              CSVからインポートする
-            </button>
-          </div>
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
-              maxHeight: "650px",
-              overflowY: "auto",
-              paddingRight: "6px",
-            }}
-          >
-            {stocks.map((stock: NormalPostStockItem, i: number) => (
-              <div
-                key={stock.id}
-                style={{
-                  background: "rgba(0, 0, 0, 0.3)",
-                  padding: "16px 20px",
-                  borderRadius: "10px",
-                  borderLeft: stock.isPosted
-                    ? "4px solid #ef4444"
-                    : "4px solid #10b981",
-                  borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-                  borderRight: "1px solid rgba(255, 255, 255, 0.05)",
-                  borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
-                }}
-              >
-                {/* Item Header */}
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "10px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span style={{ fontSize: "0.8rem", color: "#71717a", fontWeight: "bold" }}>
-                      #{(page - 1) * pageSize + i + 1}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: "0.75rem",
-                        padding: "2px 8px",
-                        borderRadius: "10px",
-                        background: stock.isPosted
-                          ? "rgba(239, 68, 68, 0.2)"
-                          : "rgba(16, 185, 129, 0.2)",
-                        color: stock.isPosted ? "#f87171" : "#34d399",
-                        fontWeight: "bold",
-                      }}
-                    >
-                      {stock.isPosted ? "投稿済み" : "待機中"}
-                    </span>
-                    {stock.id === nextSequentialStockId && !stock.isPosted && (
-                      <span
-                        style={{
-                          fontSize: "0.75rem",
-                          padding: "2px 8px",
-                          borderRadius: "10px",
-                          background: "rgba(245, 158, 11, 0.2)",
-                          color: "#fbbf24",
-                          border: "1px solid rgba(245, 158, 11, 0.4)",
-                          fontWeight: "bold",
-                        }}
-                      >
-                        👉 次回投稿対象 (古い順)
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      onClick={() => openEditModal(stock)}
-                      style={{
-                        background: "rgba(255, 255, 255, 0.05)",
-                        border: "1px solid rgba(255, 255, 255, 0.1)",
-                        color: "#60a5fa",
-                        padding: "4px 10px",
-                        borderRadius: "6px",
-                        fontSize: "0.8rem",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✏️ 編集
-                    </button>
-                    <button
-                      onClick={() => handleDeleteStock(stock.id)}
-                      style={{
-                        background: "rgba(239, 68, 68, 0.05)",
-                        border: "1px solid rgba(239, 68, 68, 0.2)",
-                        color: "#f87171",
-                        padding: "4px 10px",
-                        borderRadius: "6px",
-                        fontSize: "0.8rem",
-                        cursor: "pointer",
-                      }}
-                    >
-                      🗑️ 削除
-                    </button>
-                  </div>
-                </div>
-
-                {/* Main Content */}
-                <p
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    marginBottom: stock.replyContent || stock.mediaUrls ? "10px" : "0",
-                    color: "#f4f4f5",
-                    fontSize: "0.95rem",
-                    lineHeight: "1.5",
-                  }}
-                >
-                  {stock.content}
-                </p>
-
-                {/* Media Preview (Images: thumbnails + count; Video: non-autoplay preview + icon) */}
-                {stock.mediaUrls && (() => {
-                  const mediaItems = parseStockMediaItems(stock.mediaUrls);
-                  if (mediaItems.length === 0) return null;
-                  const videoItem = mediaItems.find((m) => m.kind === "VIDEO");
-                  if (videoItem) {
-                    return (
-                      <div style={{ marginBottom: "10px" }}>
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            fontSize: "0.78rem",
-                            fontWeight: "bold",
-                            color: "#93c5fd",
-                            background: "rgba(59, 130, 246, 0.16)",
-                            border: "1px solid rgba(59, 130, 246, 0.35)",
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            marginBottom: "8px",
-                          }}
-                        >
-                          <span>🎬</span>
-                          <span>動画添付 (1本)</span>
-                        </div>
-                        <div style={{ maxWidth: "320px" }}>
-                          <video
-                            src={videoItem.url}
-                            controls
-                            preload="metadata"
-                            playsInline
-                            style={{
-                              width: "100%",
-                              maxHeight: "180px",
-                              borderRadius: "8px",
-                              border: "1px solid rgba(255,255,255,0.12)",
-                              background: "#000",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  }
-                  return (
-                    <div style={{ marginBottom: "10px" }}>
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          fontSize: "0.78rem",
-                          fontWeight: "bold",
-                          color: "#93c5fd",
-                          background: "rgba(59, 130, 246, 0.15)",
-                          border: "1px solid rgba(59, 130, 246, 0.3)",
-                          padding: "2px 8px",
-                          borderRadius: "999px",
-                          marginBottom: "8px",
-                        }}
-                      >
-                        <span>🖼️</span>
-                        <span>添付画像 {mediaItems.length}枚</span>
-                      </div>
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        {mediaItems.map((m, mIdx) => (
-                          <img
-                            key={`${m.url}-${mIdx}`}
-                            src={m.url}
-                            alt={`添付画像 ${mIdx + 1}`}
-                            loading="lazy"
-                            style={{
-                              width: "72px",
-                              height: "72px",
-                              objectFit: "cover",
-                              borderRadius: "8px",
-                              border: "1px solid rgba(255,255,255,0.14)",
-                              background: "rgba(0,0,0,0.4)",
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Reply Content */}
-                {stock.replyContent && (
-                  <div
-                    style={{
-                      background: "rgba(255, 255, 255, 0.03)",
-                      padding: "10px 14px",
-                      borderRadius: "6px",
-                      borderLeft: "2px solid #3b82f6",
-                      marginTop: "8px",
-                    }}
-                  >
-                    <p style={{ fontSize: "0.75rem", color: "#60a5fa", marginBottom: "4px", fontWeight: "bold" }}>
-                      ↳ ツリー自動返信 (スレッド)
-                    </p>
-                    <p style={{ fontSize: "0.88rem", whiteSpace: "pre-wrap", color: "#d4d4d8" }}>
-                      {stock.replyContent}
-                    </p>
-                    {stock.replyMediaUrls && (
-                      <p style={{ fontSize: "0.75rem", color: "#60a5fa", marginTop: "4px" }}>
-                        📸 返信添付メディアあり
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Pagination Bar */}
-        {totalItemsCount > 0 && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginTop: "20px",
-              paddingTop: "16px",
-              borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-              flexWrap: "wrap",
-              gap: "12px",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                const prev = Math.max(1, page - 1);
-                setPage(prev);
-                fetchStocks(activeAccountId, prev, pageSize, filter, searchQuery);
-              }}
-              disabled={page <= 1 || loading}
-              style={{
-                padding: "8px 16px",
-                borderRadius: "8px",
-                background: page <= 1 ? "rgba(255, 255, 255, 0.03)" : "rgba(255, 255, 255, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                color: page <= 1 ? "rgba(255, 255, 255, 0.3)" : "#fff",
-                fontWeight: "bold",
-                fontSize: "0.85rem",
-                cursor: page <= 1 || loading ? "not-allowed" : "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              ＜ 前へ
-            </button>
-
-            <div style={{ fontSize: "0.88rem", color: "#fff", fontWeight: "bold" }}>
-              {page} / {totalPages} ページ{" "}
-              <span style={{ color: "var(--text-muted)", fontSize: "0.8rem", fontWeight: "normal" }}>
-                (全 {totalItemsCount} 件)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.min(totalPages, page + 1);
-                setPage(next);
-                fetchStocks(activeAccountId, next, pageSize, filter, searchQuery);
-              }}
-              disabled={page >= totalPages || loading}
-              style={{
-                padding: "8px 16px",
-                borderRadius: "8px",
-                background: page >= totalPages ? "rgba(255, 255, 255, 0.03)" : "rgba(255, 255, 255, 0.08)",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                color: page >= totalPages ? "rgba(255, 255, 255, 0.3)" : "#fff",
-                fontWeight: "bold",
-                fontSize: "0.85rem",
-                cursor: page >= totalPages || loading ? "not-allowed" : "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              次へ ＞
-            </button>
-          </div>
-        )}
+        <DashboardStockAccordion
+          accountId={activeAccountId}
+          accounts={accounts}
+          totalStockCount={counts.total}
+          defaultOpen={true}
+          refreshKey={counts.total * 100000 + pendingCount * 100 + postedCount}
+          onCountsChanged={() => {
+            stockPageCacheRef.current = {};
+            fetchStocks(activeAccountId, 1, pageSize, filter, searchQuery);
+            fetchQueueSummary(activeAccountId);
+          }}
+        />
       </div>
 
       {/* Edit Modal */}
