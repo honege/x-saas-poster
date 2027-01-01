@@ -1,23 +1,29 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAccount } from "@/components/AccountContext";
-import { formatAccountLabel } from "@/lib/accountLabel";
+import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 import type {
   AccountOverviewItem,
   AccountsOverviewResponse,
 } from "@/types/accountsOverview";
 import {
-  RefreshCw,
-  ExternalLink,
   Users,
-  CheckCircle2,
-  PauseCircle,
-  Layers,
+  Settings,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  ArrowRight,
+  Calendar,
+  Eye,
   HardDrive,
-  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
+
+const ACCOUNTS_PER_PAGE = 10;
 
 interface MediaUsageSummary {
   available: boolean;
@@ -25,28 +31,21 @@ interface MediaUsageSummary {
   imageCount: number;
   videoCount: number;
   totalFileCount: number;
-  cached?: boolean;
-  cleanupCandidates?: {
-    thresholdDays: number;
-    autoDeleteEnabled: boolean;
-    candidateCount: number;
-    estimatedReclaimableBytes: number;
-    note: string;
-  };
   errorMessage?: string;
 }
 
-function formatJstShort(iso: string | null | undefined): string {
-  if (!iso) return "";
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return "登録日不明";
   try {
     const d = new Date(iso);
-    return d.toLocaleString("ja-JP", {
-      timeZone: "Asia/Tokyo",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const nowYear = new Date().getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return d.getFullYear() === nowYear
+      ? `${mm}/${dd} ${hh}:${mi}`
+      : `${d.getFullYear()}/${mm}/${dd} ${hh}:${mi}`;
   } catch {
     return iso;
   }
@@ -59,628 +58,490 @@ function formatBytesReadable(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function getProviderLabel(provider: string): { label: string; color: string; bg: string } {
-  if (provider === "TWITTER_APIS") {
-    return { label: "TwitterAPIs", color: "#fbbf24", bg: "rgba(245, 158, 11, 0.16)" };
-  }
-  if (provider === "TWITTERAPI_IO") {
-    return { label: "TwitterAPI.io", color: "#c084fc", bg: "rgba(168, 85, 247, 0.16)" };
-  }
-  return { label: "X公式API", color: "#60a5fa", bg: "rgba(59, 130, 246, 0.16)" };
-}
-
 export default function AccountsClientPage({
   initialData,
 }: {
   initialData: AccountsOverviewResponse;
 }) {
+  const router = useRouter();
   const { setSelectedAccountId, updateAccountState } = useAccount();
 
-  const [accounts, setAccounts] = useState<AccountOverviewItem[]>(initialData.accounts);
-  const [isSystemDispatchEnabled, setIsSystemDispatchEnabled] = useState<boolean>(
-    initialData.isSystemDispatchEnabled
+  const [accounts, setAccounts] = useState<AccountOverviewItem[]>(initialData.accounts || []);
+  const [totalStocksServer, setTotalStocksServer] = useState<number | null>(
+    typeof initialData.summary?.totalStocks === "number" ? initialData.summary.totalStocks : null
   );
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(0);
 
   // Per-account toggle lock & error state (isolated per accountId)
   const [togglingMap, setTogglingMap] = useState<Record<string, boolean>>({});
   const [rowErrorMap, setRowErrorMap] = useState<Record<string, string>>({});
 
-  // Compact X-Driver Media Storage Usage (cached 10 min server-side)
+  // Media storage summary moved into default-closed collapsible section (zero initial fetch!)
   const [mediaUsage, setMediaUsage] = useState<MediaUsageSummary | null>(null);
-  const [loadingUsage, setLoadingUsage] = useState(false);
+  const [mediaUsageLoading, setMediaUsageLoading] = useState(false);
 
-  const fetchMediaUsage = useCallback(async (forceRefresh = false) => {
-    setLoadingUsage(true);
+  const loadMediaUsage = useCallback(async (forceRefresh = false) => {
+    setMediaUsageLoading(true);
     try {
-      const res = await fetch(`/api/media/usage${forceRefresh ? "?refresh=1" : ""}`);
+      const qs = forceRefresh ? "?refresh=1" : "";
+      const res = await fetch(`/api/media/usage${qs}`);
       if (res.ok) {
-        const data = await res.json();
-        setMediaUsage(data);
+        const json: MediaUsageSummary = await res.json();
+        setMediaUsage(json);
+      } else {
+        setMediaUsage({
+          available: false,
+          totalBytes: 0,
+          imageCount: 0,
+          videoCount: 0,
+          totalFileCount: 0,
+          errorMessage: "容量集計を取得できませんでした",
+        });
       }
     } catch {
-      // Non-blocking widget
+      setMediaUsage({
+        available: false,
+        totalBytes: 0,
+        imageCount: 0,
+        videoCount: 0,
+        totalFileCount: 0,
+        errorMessage: "通信エラー",
+      });
     } finally {
-      setLoadingUsage(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchMediaUsage(false);
-  }, [fetchMediaUsage]);
-
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    setRefreshError(null);
-    try {
-      const res = await fetch("/api/accounts/overview");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: AccountsOverviewResponse = await res.json();
-      if (!data.success) throw new Error("データ取得に失敗しました。");
-      setAccounts(data.accounts);
-      setIsSystemDispatchEnabled(data.isSystemDispatchEnabled);
-    } catch (err: any) {
-      setRefreshError(err?.message || "一覧の更新に失敗しました。");
-    } finally {
-      setRefreshing(false);
+      setMediaUsageLoading(false);
     }
   }, []);
 
   // Individual normalPostEnabled toggle (NEVER mutates isActive; reverts on error; locks only target row)
   const handleToggleAutoPost = async (account: AccountOverviewItem) => {
-    const accountId = account.id;
-    if (togglingMap[accountId]) return;
+    if (togglingMap[account.id]) return;
+    const prevEnabled = account.normalPostEnabled;
+    const nextEnabled = !prevEnabled;
 
-    const previousVal = account.normalPostEnabled;
-    const nextVal = !previousVal;
-
-    setTogglingMap((prev) => ({ ...prev, [accountId]: true }));
-    setRowErrorMap((prev) => {
-      const copy = { ...prev };
-      delete copy[accountId];
-      return copy;
+    setTogglingMap((m) => ({ ...m, [account.id]: true }));
+    setRowErrorMap((m) => {
+      const next = { ...m };
+      delete next[account.id];
+      return next;
     });
 
     try {
-      const res = await fetch(`/api/accounts/${accountId}`, {
+      const res = await fetch(`/api/accounts/${encodeURIComponent(account.id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ normalPostEnabled: nextVal }),
+        body: JSON.stringify({ normalPostEnabled: nextEnabled }),
       });
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || `保存失敗 (HTTP ${res.status})`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "保存に失敗しました");
       }
 
-      const confirmedVal = Boolean(data.normalPostEnabled);
+      const data = await res.json();
+      const confirmed = Boolean(data.normalPostEnabled);
       setAccounts((prev) =>
         prev.map((a) =>
-          a.id === accountId
+          a.id === account.id
             ? {
                 ...a,
-                normalPostEnabled: confirmedVal,
-                nextScheduledAt: data.nextJob?.scheduledAt ?? a.nextScheduledAt,
+                normalPostEnabled: confirmed,
               }
             : a
         )
       );
-      if (typeof data.isSystemDispatchEnabled === "boolean") {
-        setIsSystemDispatchEnabled(data.isSystemDispatchEnabled);
+      updateAccountState(account.id, { normalPostEnabled: confirmed });
+      if (typeof totalStocksServer === "number") {
+        setTotalStocksServer(totalStocksServer);
       }
-      updateAccountState(accountId, { normalPostEnabled: confirmedVal });
     } catch (err: any) {
-      // Revert state cleanly & display error reason on that row only
-      setAccounts((prev) =>
-        prev.map((a) => (a.id === accountId ? { ...a, normalPostEnabled: previousVal } : a))
-      );
-      setRowErrorMap((prev) => ({
-        ...prev,
-        [accountId]: err?.message || "ON/OFFの更新に失敗しました。再試行してください。",
+      setRowErrorMap((m) => ({
+        ...m,
+        [account.id]: err?.message || "更新に失敗しました",
       }));
     } finally {
-      setTogglingMap((prev) => ({ ...prev, [accountId]: false }));
+      setTogglingMap((m) => ({ ...m, [account.id]: false }));
     }
   };
 
-  // Dynamic KPIs derived directly from DB data (no hardcoded counts)
-  const totalAccounts = accounts.length;
-  const autoPostOnCount = accounts.filter((a) => a.normalPostEnabled).length;
-  const autoPostOffCount = totalAccounts - autoPostOnCount;
-  const totalPendingStocks = accounts.reduce((sum, a) => sum + a.pendingStockCount, 0);
+  const activeAutoPostCount = accounts.filter((a) => a.normalPostEnabled).length;
+  const totalStocksCount =
+    totalStocksServer !== null
+      ? totalStocksServer
+      : accounts.reduce((sum, a) => sum + (a.totalStockCount ?? a.pendingStockCount ?? 0), 0);
+
+  const totalPages = Math.max(1, Math.ceil(accounts.length / ACCOUNTS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages - 1);
+  const pageAccounts = accounts.slice(
+    safeCurrentPage * ACCOUNTS_PER_PAGE,
+    (safeCurrentPage + 1) * ACCOUNTS_PER_PAGE
+  );
+
+  const handleOpenDashboard = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    router.push(`/dashboard?accountId=${encodeURIComponent(accountId)}`);
+  };
+
+  const handleOpenTimeline = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    router.push(`/dashboard/accounts/${encodeURIComponent(accountId)}/timeline`);
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px", width: "100%", boxSizing: "border-box" }}>
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "10px",
-          paddingBottom: "10px",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: "1.3rem", fontWeight: "bold", color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-            <Users style={{ width: "20px", height: "20px", color: "#60a5fa" }} />
-            <span>全アカウント一覧</span>
+    <div style={{ maxWidth: "960px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "10px", width: "100%", boxSizing: "border-box" }}>
+      {/* ① Title & Subtitle + ② Account Switcher + ③ 2-Column Action Buttons */}
+      <header style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 2px 0", display: "flex", alignItems: "center", gap: "8px", color: "#f8fafc" }}>
+            <Users size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>アカウント一覧</span>
           </h1>
-          <p style={{ margin: "3px 0 0 0", fontSize: "0.76rem", color: "var(--text-muted)" }}>
-            DB集計表示（X API消費なし）・個別ON/OFFは通常自動投稿（normalPostEnabled）のみ更新します
+          <p style={{ color: "var(--text-muted)", fontSize: "0.75rem", margin: 0, lineHeight: 1.35 }}>
+            登録アカウントの稼働状況・投稿・ストックを一元管理
           </p>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <AccountSwitcherBar
+          label="アカウント切り替え"
+          onSelectAccount={(id) => {
+            setSelectedAccountId(id);
+            router.push(`/dashboard?accountId=${encodeURIComponent(id)}`);
+          }}
+        />
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}>
           <Link
             href="/dashboard/global-settings"
+            className="at-action-btn"
             style={{
-              padding: "7px 12px",
-              borderRadius: "8px",
-              background: "rgba(255, 255, 255, 0.06)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              color: "#e4e4e7",
-              fontSize: "0.8rem",
-              fontWeight: "600",
-              textDecoration: "none",
-            }}
-          >
-            ⚙️ 一括設定
-          </Link>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "7px 12px",
-              borderRadius: "8px",
               background: "rgba(59, 130, 246, 0.18)",
-              border: "1px solid rgba(59, 130, 246, 0.38)",
-              color: "#60a5fa",
-              fontSize: "0.8rem",
-              fontWeight: "bold",
-              cursor: refreshing ? "not-allowed" : "pointer",
+              border: "1px solid rgba(59, 130, 246, 0.4)",
+              color: "#93c5fd",
+              fontWeight: 700,
             }}
           >
-            <RefreshCw
-              style={{
-                width: "14px",
-                height: "14px",
-                animation: refreshing ? "spin 1s linear infinite" : "none",
-              }}
-            />
-            <span>{refreshing ? "更新中..." : "更新"}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* System Dispatch Halt Notice (separate from normalPostEnabled) */}
-      {!isSystemDispatchEnabled && (
-        <div
-          style={{
-            padding: "9px 12px",
-            borderRadius: "8px",
-            background: "rgba(245, 158, 11, 0.12)",
-            border: "1px solid rgba(245, 158, 11, 0.35)",
-            color: "#fcd34d",
-            fontSize: "0.8rem",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-          }}
-        >
-          <AlertTriangle style={{ width: "16px", height: "16px", flexShrink: 0 }} />
-          <span>
-            システム全体送信停止ガードが有効（X_API_DISPATCH_ENABLED ≠ true）のため、個別スイッチをONにしても実投稿は保留されます。
-          </span>
-        </div>
-      )}
-
-      {refreshError && (
-        <div
-          role="alert"
-          style={{
-            padding: "9px 12px",
-            borderRadius: "8px",
-            background: "rgba(239, 68, 68, 0.14)",
-            border: "1px solid rgba(239, 68, 68, 0.35)",
-            color: "#fca5a5",
-            fontSize: "0.82rem",
-          }}
-        >
-          ⚠️ {refreshError}
-        </div>
-      )}
-
-      {/* Top 4 Compact KPI Cards */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: "10px",
-        }}
-      >
-        <div style={{ padding: "12px 14px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: "3px solid #3b82f6" }}>
-          <div style={{ fontSize: "0.74rem", color: "#a1a1aa", display: "flex", alignItems: "center", gap: "5px" }}>
-            <Users style={{ width: "13px", height: "13px", color: "#60a5fa" }} />
-            登録アカウント総数
-          </div>
-          <div style={{ fontSize: "1.35rem", fontWeight: "bold", color: "#fff", marginTop: "4px" }}>
-            {totalAccounts} <span style={{ fontSize: "0.76rem", fontWeight: "normal", color: "#a1a1aa" }}>件</span>
-          </div>
-        </div>
-
-        <div style={{ padding: "12px 14px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: "3px solid #10b981" }}>
-          <div style={{ fontSize: "0.74rem", color: "#a1a1aa", display: "flex", alignItems: "center", gap: "5px" }}>
-            <CheckCircle2 style={{ width: "13px", height: "13px", color: "#34d399" }} />
-            通常自動投稿 ON
-          </div>
-          <div style={{ fontSize: "1.35rem", fontWeight: "bold", color: "#34d399", marginTop: "4px" }}>
-            {autoPostOnCount} <span style={{ fontSize: "0.76rem", fontWeight: "normal", color: "#a1a1aa" }}>件</span>
-          </div>
-        </div>
-
-        <div style={{ padding: "12px 14px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: "3px solid #71717a" }}>
-          <div style={{ fontSize: "0.74rem", color: "#a1a1aa", display: "flex", alignItems: "center", gap: "5px" }}>
-            <PauseCircle style={{ width: "13px", height: "13px", color: "#a1a1aa" }} />
-            通常自動投稿 OFF
-          </div>
-          <div style={{ fontSize: "1.35rem", fontWeight: "bold", color: "#d4d4d8", marginTop: "4px" }}>
-            {autoPostOffCount} <span style={{ fontSize: "0.76rem", fontWeight: "normal", color: "#a1a1aa" }}>件</span>
-          </div>
-        </div>
-
-        <div style={{ padding: "12px 14px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderLeft: "3px solid #f59e0b" }}>
-          <div style={{ fontSize: "0.74rem", color: "#a1a1aa", display: "flex", alignItems: "center", gap: "5px" }}>
-            <Layers style={{ width: "13px", height: "13px", color: "#fbbf24" }} />
-            未投稿ストック合計
-          </div>
-          <div style={{ fontSize: "1.35rem", fontWeight: "bold", color: "#fbbf24", marginTop: "4px" }}>
-            {totalPendingStocks} <span style={{ fontSize: "0.76rem", fontWeight: "normal", color: "#a1a1aa" }}>件</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Compact X-Driver Media Storage Usage Strip (User-scoped x-driver/{userId}/ ONLY) */}
-      <div
-        style={{
-          padding: "9px 12px",
-          borderRadius: "9px",
-          background: "rgba(255,255,255,0.025)",
-          border: "1px solid rgba(255,255,255,0.07)",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "8px",
-          fontSize: "0.78rem",
-          color: "#d4d4d8",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontWeight: "bold", color: "#93c5fd" }}>
-            <HardDrive style={{ width: "14px", height: "14px" }} />
-            メディア保存容量（X-Driver専用領域）
-          </span>
-          {mediaUsage?.available ? (
-            <>
-              <span>使用量: <strong>{formatBytesReadable(mediaUsage.totalBytes)}</strong></span>
-              <span>画像: <strong>{mediaUsage.imageCount}</strong></span>
-              <span>動画: <strong>{mediaUsage.videoCount}</strong></span>
-              <span>合計: <strong>{mediaUsage.totalFileCount}件</strong></span>
-              {mediaUsage.cleanupCandidates && (
-                <span style={{ color: "#a1a1aa" }}>
-                  ・30日経過整理候補: {mediaUsage.cleanupCandidates.candidateCount}件（自動削除OFF）
-                </span>
-              )}
-            </>
-          ) : (
-            <span style={{ color: "#a1a1aa" }}>
-              {loadingUsage ? "集計中..." : mediaUsage?.errorMessage || "集計情報なし"}
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => fetchMediaUsage(true)}
-          disabled={loadingUsage}
-          style={{
-            padding: "3px 9px",
-            borderRadius: "6px",
-            background: "rgba(255,255,255,0.06)",
-            border: "1px solid rgba(255,255,255,0.12)",
-            color: "#d4d4d8",
-            fontSize: "0.72rem",
-            cursor: loadingUsage ? "not-allowed" : "pointer",
-          }}
-        >
-          {loadingUsage ? "集計中..." : "容量再集計"}
-        </button>
-      </div>
-
-      {/* Account Compact Rows (PC ~100-130px horizontal card / Mobile 1-col card, zero horizontal overflow) */}
-      {accounts.length === 0 ? (
-        <div
-          className="glass-panel"
-          style={{ padding: "36px 16px", textAlign: "center", borderStyle: "dashed" }}
-        >
-          <p style={{ color: "#e4e4e7", fontWeight: "bold", marginBottom: "8px" }}>
-            登録されているXアカウントがありません
-          </p>
+            <Settings size={15} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <span>全アカウント一括設定</span>
+          </Link>
           <Link
             href="/dashboard/add-account"
-            className="btn btn-primary"
-            style={{ padding: "8px 16px", borderRadius: "8px", textDecoration: "none", fontSize: "0.85rem" }}
+            className="at-action-btn at-action-btn-primary"
+            style={{ fontWeight: 700 }}
           >
-            ＋ アカウントを追加
+            <Plus size={15} style={{ flexShrink: 0 }} />
+            <span>新規アカウント追加</span>
           </Link>
+        </div>
+      </header>
+
+      {/* ④ Three-Column Stats Overview (Direct Auto-Threads parity, X-Driver navy/blue palette) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "6px" }}>
+        <div
+          className="glass-panel"
+          style={{
+            padding: "8px 10px",
+            borderRadius: "12px",
+            borderLeft: "3px solid #3b82f6",
+            minWidth: 0,
+          }}
+        >
+          <p style={{ margin: 0, fontSize: "0.68rem", fontWeight: 600, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            連携アカウント
+          </p>
+          <p style={{ margin: "2px 0 0 0", fontSize: "1.25rem", fontWeight: 700, color: "#f8fafc", lineHeight: 1.15, whiteSpace: "nowrap" }}>
+            {accounts.length}
+            <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "#94a3b8", marginLeft: "2px" }}>件</span>
+          </p>
+        </div>
+
+        <div
+          className="glass-panel"
+          style={{
+            padding: "8px 10px",
+            borderRadius: "12px",
+            borderLeft: "3px solid #10b981",
+            minWidth: 0,
+          }}
+        >
+          <p style={{ margin: 0, fontSize: "0.68rem", fontWeight: 600, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            自動投稿稼働中
+          </p>
+          <p style={{ margin: "2px 0 0 0", fontSize: "1.25rem", fontWeight: 700, color: "#34d399", lineHeight: 1.15, whiteSpace: "nowrap" }}>
+            {activeAutoPostCount}
+            <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "#94a3b8", marginLeft: "2px" }}>/{accounts.length}</span>
+          </p>
+        </div>
+
+        <div
+          className="glass-panel"
+          style={{
+            padding: "8px 10px",
+            borderRadius: "12px",
+            borderLeft: "3px solid #f59e0b",
+            minWidth: 0,
+          }}
+        >
+          <p style={{ margin: 0, fontSize: "0.68rem", fontWeight: 600, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            合計ストック
+          </p>
+          <p style={{ margin: "2px 0 0 0", fontSize: "1.25rem", fontWeight: 700, color: "#fcd34d", lineHeight: 1.15, whiteSpace: "nowrap" }}>
+            {totalStocksCount}
+            <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "#94a3b8", marginLeft: "2px" }}>件</span>
+          </p>
+        </div>
+      </div>
+
+      {/* ⑤ List Header + Pagination Row */}
+      {accounts.length === 0 ? (
+        <div className="glass-panel" style={{ padding: "32px 16px", textAlign: "center", color: "#94a3b8", fontSize: "0.88rem" }}>
+          アカウントがまだ連携されていません。
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          {accounts.map((acc) => {
-            const isToggling = Boolean(togglingMap[acc.id]);
-            const rowErr = rowErrorMap[acc.id];
-            const providerMeta = getProviderLabel(acc.postingApiProvider);
-            const effectiveBlockedNote =
-              !acc.isActive
-                ? "アカウント無効"
-                : acc.postingApiProvider !== "OFFICIAL"
-                  ? "外部API停止ガード"
-                  : !isSystemDispatchEnabled
-                    ? "全体停止中"
-                    : null;
-
-            return (
-              <div
-                key={acc.id}
-                data-testid={`account-overview-row-${acc.id}`}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "0 2px" }}>
+            <h2 style={{ margin: 0, fontSize: "0.9rem", fontWeight: 700, color: "#f8fafc", display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>登録アカウント一覧</span>
+              <span style={{ fontSize: "0.7rem", background: "rgba(255,255,255,0.1)", padding: "1px 7px", borderRadius: "9999px", color: "#cbd5e1", fontWeight: 500, flexShrink: 0 }}>
+                {accounts.length}件
+              </span>
+            </h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+                disabled={safeCurrentPage === 0}
+                aria-label="前のページ"
                 style={{
-                  padding: "10px 14px",
-                  borderRadius: "10px",
-                  background: "rgba(24, 24, 27, 0.72)",
-                  border: "1px solid rgba(255, 255, 255, 0.08)",
-                  borderLeft: acc.normalPostEnabled ? "3px solid #10b981" : "3px solid rgba(255,255,255,0.18)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "7px",
-                  boxSizing: "border-box",
-                  width: "100%",
+                  padding: "4px",
+                  borderRadius: "8px",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  color: safeCurrentPage === 0 ? "#475569" : "#e2e8f0",
+                  cursor: safeCurrentPage === 0 ? "not-allowed" : "pointer",
+                  display: "inline-flex",
                 }}
               >
-                {/* Row Top: Identity + Badges + ON/OFF Toggle + Key Metrics + Quick Links */}
+                <ChevronLeft size={16} />
+              </button>
+              <span style={{ fontSize: "0.75rem", fontFamily: "monospace", fontWeight: 700, color: "#cbd5e1", minWidth: "32px", textAlign: "center" }}>
+                {safeCurrentPage + 1}/{totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages - 1, p + 1))}
+                disabled={safeCurrentPage >= totalPages - 1}
+                aria-label="次のページ"
+                style={{
+                  padding: "4px",
+                  borderRadius: "8px",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  color: safeCurrentPage >= totalPages - 1 ? "#475569" : "#e2e8f0",
+                  cursor: safeCurrentPage >= totalPages - 1 ? "not-allowed" : "pointer",
+                  display: "inline-flex",
+                }}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* ⑥ Compact 3-Row Account Cards (Direct Auto-Threads parity) */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {pageAccounts.map((acc) => {
+              const isToggling = Boolean(togglingMap[acc.id]);
+              const cleanHandle = acc.handle.replace(/^@/, "");
+              const displayName = typeof acc.displayName === "string" ? acc.displayName.trim() : "";
+              const primaryLabel = displayName !== "" ? displayName : `@${cleanHandle}`;
+              const handleLabel = `@${cleanHandle}`;
+              const rowError = rowErrorMap[acc.id];
+
+              return (
                 <div
+                  key={acc.id}
+                  onClick={() => handleOpenDashboard(acc.id)}
+                  className="glass-panel"
                   style={{
+                    position: "relative",
+                    overflow: "hidden",
+                    padding: "10px 12px 10px 14px",
+                    borderRadius: "14px",
+                    cursor: "pointer",
                     display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: "10px",
+                    flexDirection: "column",
+                    gap: "6px",
+                    border: "1px solid rgba(255, 255, 255, 0.1)",
                   }}
                 >
-                  {/* Account Identity & Status Badges */}
-                  <div style={{ display: "flex", alignItems: "center", gap: "9px", flexWrap: "wrap", minWidth: 0 }}>
-                    <div
+                  {/* Left Status Accent Bar */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "4px",
+                      height: "100%",
+                      background: acc.normalPostEnabled ? "#10b981" : "#475569",
+                    }}
+                  />
+
+                  {/* Row 1: Display Name (Left) & Auto-Post ON/OFF (Right) */}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", minWidth: 0 }}>
+                    <span
                       style={{
-                        width: "30px",
-                        height: "30px",
-                        borderRadius: "50%",
-                        background: "linear-gradient(135deg, #2563eb, #6366f1)",
-                        color: "#fff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: "bold",
-                        fontSize: "0.82rem",
-                        flexShrink: 0,
+                        fontWeight: 700,
+                        fontSize: "1rem",
+                        color: "#f8fafc",
+                        lineHeight: 1.25,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        minWidth: 0,
                       }}
                     >
-                      {acc.handle.charAt(0).toUpperCase()}
-                    </div>
+                      {primaryLabel}
+                    </span>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                      <span style={{ fontWeight: "bold", color: "#fff", fontSize: "0.94rem" }}>
-                        {formatAccountLabel(acc)}
-                      </span>
-
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          padding: "1px 7px",
-                          borderRadius: "999px",
-                          background: acc.isActive ? "rgba(16,185,129,0.14)" : "rgba(239,68,68,0.16)",
-                          color: acc.isActive ? "#34d399" : "#f87171",
-                          border: acc.isActive ? "1px solid rgba(16,185,129,0.3)" : "1px solid rgba(239,68,68,0.3)",
-                          fontWeight: "600",
-                        }}
-                      >
-                        {acc.isActive ? "有効" : "無効"}
-                      </span>
-
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          padding: "1px 7px",
-                          borderRadius: "999px",
-                          background: providerMeta.bg,
-                          color: providerMeta.color,
-                          fontWeight: "600",
-                        }}
-                      >
-                        {providerMeta.label}
-                      </span>
-
-                      {effectiveBlockedNote && (
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            padding: "1px 7px",
-                            borderRadius: "999px",
-                            background: "rgba(245, 158, 11, 0.14)",
-                            color: "#fcd34d",
-                            border: "1px solid rgba(245, 158, 11, 0.3)",
-                          }}
-                        >
-                          {effectiveBlockedNote}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Controls: Individual normalPostEnabled Toggle + Stock + Next Job + Links */}
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                    {/* Individual Auto-Post Toggle (Auto-Threads exact ON/OFF pill button) */}
                     <button
                       type="button"
                       role="switch"
                       aria-checked={acc.normalPostEnabled}
-                      aria-label={`@${acc.handle} の通常自動投稿を${acc.normalPostEnabled ? "OFF" : "ON"}にする`}
+                      aria-label={`${handleLabel} の自動投稿を切り替え`}
                       disabled={isToggling}
-                      onClick={() => handleToggleAutoPost(acc)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleAutoPost(acc);
+                      }}
                       className="at-onoff-pill"
                       data-checked={acc.normalPostEnabled ? "true" : "false"}
                     >
                       {isToggling ? "…" : acc.normalPostEnabled ? "ON" : "OFF"}
                     </button>
-
-                    <span style={{ fontSize: "0.78rem", color: "#d4d4d8", whiteSpace: "nowrap" }}>
-                      未投稿 <strong style={{ color: "#fbbf24" }}>{acc.pendingStockCount}</strong>件
-                    </span>
-
-                    <span style={{ fontSize: "0.76rem", color: "#a1a1aa", whiteSpace: "nowrap" }}>
-                      次回: <strong style={{ color: acc.nextScheduledAt ? "#93c5fd" : "#71717a" }}>
-                        {acc.nextScheduledAt ? formatJstShort(acc.nextScheduledAt) : "予約なし"}
-                      </strong>
-                    </span>
-
-                    {/* Quick Navigation Links */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
-                      <Link
-                        href={`/dashboard/accounts/${acc.id}/stock`}
-                        onClick={() => setSelectedAccountId(acc.id)}
-                        style={{
-                          padding: "4px 8px",
-                          borderRadius: "6px",
-                          background: "rgba(59, 130, 246, 0.14)",
-                          border: "1px solid rgba(59, 130, 246, 0.28)",
-                          color: "#93c5fd",
-                          fontSize: "0.74rem",
-                          fontWeight: "600",
-                          textDecoration: "none",
-                        }}
-                      >
-                        ストック
-                      </Link>
-                      <Link
-                        href={`/dashboard/accounts/${acc.id}/timeline`}
-                        onClick={() => setSelectedAccountId(acc.id)}
-                        style={{
-                          padding: "4px 8px",
-                          borderRadius: "6px",
-                          background: "rgba(255, 255, 255, 0.06)",
-                          border: "1px solid rgba(255, 255, 255, 0.12)",
-                          color: "#e4e4e7",
-                          fontSize: "0.74rem",
-                          fontWeight: "600",
-                          textDecoration: "none",
-                        }}
-                      >
-                        タイムライン
-                      </Link>
-                      <Link
-                        href={`/dashboard/settings/${acc.id}`}
-                        onClick={() => setSelectedAccountId(acc.id)}
-                        style={{
-                          padding: "4px 8px",
-                          borderRadius: "6px",
-                          background: "rgba(255, 255, 255, 0.06)",
-                          border: "1px solid rgba(255, 255, 255, 0.12)",
-                          color: "#e4e4e7",
-                          fontSize: "0.74rem",
-                          fontWeight: "600",
-                          textDecoration: "none",
-                        }}
-                      >
-                        設定
-                      </Link>
-                    </div>
                   </div>
-                </div>
 
-                {/* Row Bottom: Latest Successful Post (2-line compact preview + X link) */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    paddingTop: "5px",
-                    borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-                    fontSize: "0.78rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  {acc.latestSuccessPost ? (
-                    <>
-                      <div style={{ display: "flex", alignItems: "baseline", gap: "8px", minWidth: 0, flex: 1 }}>
-                        <span style={{ color: "#94a3b8", fontSize: "0.72rem", whiteSpace: "nowrap", flexShrink: 0 }}>
-                          最新成功: {formatJstShort(acc.latestSuccessPost.postedAt)}
-                        </span>
-                        <span
-                          style={{
-                            color: "#e4e4e7",
-                            overflow: "hidden",
-                            display: "-webkit-box",
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: "vertical",
-                            wordBreak: "break-word",
-                            lineHeight: "1.4",
-                          }}
-                        >
-                          {acc.latestSuccessPost.contentPreview}
-                        </span>
-                      </div>
-                      <a
-                        href={acc.latestSuccessPost.postUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                  {/* Row 2: @handle (only when distinct from Row 1 display name) & My Timeline Button (Right) */}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: displayName !== "" ? "space-between" : "flex-end", gap: "8px", minWidth: 0 }}>
+                    {displayName !== "" && (
+                      <span
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "3px",
+                          fontSize: "0.78rem",
+                          fontWeight: 500,
                           color: "#60a5fa",
-                          fontSize: "0.74rem",
-                          fontWeight: "600",
-                          textDecoration: "none",
+                          fontFamily: "monospace",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
-                          flexShrink: 0,
+                          minWidth: 0,
                         }}
                       >
-                        <span>Xで見る</span>
-                        <ExternalLink style={{ width: "11px", height: "11px" }} />
-                      </a>
-                    </>
-                  ) : (
-                    <span style={{ color: "#71717a", fontSize: "0.75rem" }}>投稿履歴なし</span>
+                        {handleLabel}
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenTimeline(acc.id);
+                      }}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "4px 9px",
+                        borderRadius: "8px",
+                        background: "rgba(59, 130, 246, 0.14)",
+                        border: "1px solid rgba(59, 130, 246, 0.32)",
+                        color: "#93c5fd",
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <History size={13} style={{ flexShrink: 0 }} />
+                      <span>マイタイムライン</span>
+                      <ArrowRight size={12} style={{ flexShrink: 0 }} />
+                    </button>
+                  </div>
+
+                  {/* Row 3: Registered Date (Left) & Impressions (Right, DB-only, no X API call) */}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: "0.74rem", paddingTop: "2px", minWidth: 0 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "#cbd5e1", fontFamily: "monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
+                      <Calendar size={13} color="#60a5fa" style={{ flexShrink: 0 }} />
+                      <span>{formatShortDate(acc.createdAt)}</span>
+                    </span>
+
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "#94a3b8", whiteSpace: "nowrap", flexShrink: 0 }}>
+                      <Eye size={13} color="#34d399" style={{ flexShrink: 0 }} />
+                      <span>インプ 不明</span>
+                    </span>
+                  </div>
+
+                  {rowError && (
+                    <div style={{ fontSize: "0.72rem", color: "#f87171", fontWeight: 600 }}>
+                      {rowError}
+                    </div>
                   )}
                 </div>
-
-                {/* Row-scoped error feedback if toggle failed */}
-                {rowErr && (
-                  <div style={{ fontSize: "0.74rem", color: "#fca5a5" }}>
-                    ⚠️ {rowErr}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
+
+      {/* Media Storage Usage (Preserved inside default-closed collapsible at bottom, zero initial fetch!) */}
+      <details
+        className="at-accordion"
+        style={{ marginTop: "6px" }}
+        onToggle={(e) => {
+          const open = (e.currentTarget as HTMLDetailsElement).open;
+          if (open && !mediaUsage && !mediaUsageLoading) {
+            loadMediaUsage(false);
+          }
+        }}
+      >
+        <summary
+          className="at-accordion-trigger"
+          style={{ listStyle: "none", fontSize: "0.78rem", fontWeight: 600, color: "#94a3b8" }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <HardDrive size={14} color="#60a5fa" />
+            メディア保存容量
+          </span>
+        </summary>
+        <div className="at-accordion-body" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", fontSize: "0.76rem", color: "#cbd5e1" }}>
+          {mediaUsageLoading ? (
+            <span>集計中…</span>
+          ) : mediaUsage?.available ? (
+            <span>
+              合計 <strong style={{ color: "#f8fafc" }}>{formatBytesReadable(mediaUsage.totalBytes)}</strong>（画像 {mediaUsage.imageCount}件 / 動画 {mediaUsage.videoCount}件）
+            </span>
+          ) : (
+            <span style={{ color: "#94a3b8" }}>{mediaUsage?.errorMessage || "未取得"}</span>
+          )}
+          <button
+            type="button"
+            disabled={mediaUsageLoading}
+            onClick={() => loadMediaUsage(true)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "4px 10px",
+              borderRadius: "8px",
+              background: "rgba(59, 130, 246, 0.14)",
+              border: "1px solid rgba(59, 130, 246, 0.3)",
+              color: "#93c5fd",
+              fontSize: "0.72rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <RefreshCw size={12} /> 再集計
+          </button>
+        </div>
+      </details>
     </div>
   );
 }

@@ -84,7 +84,7 @@ final class XDriverAccountsHandler
     {
         $userId = (string)$user['id'];
         $stmt = $pdo->prepare(
-            'SELECT `id`, `handle`, `isActive`, `normalPostEnabled`, `postingApiProvider`
+            'SELECT `id`, `handle`, `displayName`, `isActive`, `normalPostEnabled`, `postingApiProvider`, `createdAt`
              FROM `XAccount` WHERE `userId` = ? ORDER BY `createdAt` ASC'
         );
         $stmt->execute([$userId]);
@@ -107,15 +107,23 @@ final class XDriverAccountsHandler
         $ids = array_column($accounts, 'id');
         $ph = implode(',', array_fill(0, count($ids), '?'));
 
-        // Batch 1: Pending stock counts
+        // Batch 1: Pending + total stock counts (single query, zero N+1)
         $stockStmt = $pdo->prepare(
-            "SELECT `xAccountId`, COUNT(*) AS cnt FROM `NormalPostStock`
-             WHERE `xAccountId` IN ({$ph}) AND `isPosted` = 0 GROUP BY `xAccountId`"
+            "SELECT
+                `xAccountId`,
+                COUNT(*) AS total_cnt,
+                SUM(CASE WHEN `isPosted` = 0 THEN 1 ELSE 0 END) AS pending_cnt
+             FROM `NormalPostStock`
+             WHERE `xAccountId` IN ({$ph})
+             GROUP BY `xAccountId`"
         );
         $stockStmt->execute($ids);
         $pendingMap = [];
+        $totalMap = [];
         foreach ($stockStmt->fetchAll() as $r) {
-            $pendingMap[(string)$r['xAccountId']] = (int)$r['cnt'];
+            $aid = (string)$r['xAccountId'];
+            $pendingMap[$aid] = (int)($r['pending_cnt'] ?? 0);
+            $totalMap[$aid] = (int)($r['total_cnt'] ?? 0);
         }
 
         // Batch 2: Next pending job per account
@@ -158,6 +166,7 @@ final class XDriverAccountsHandler
         $onCount = 0;
         $offCount = 0;
         $totalPending = 0;
+        $totalStocksAll = 0;
         $items = [];
 
         foreach ($accounts as $acc) {
@@ -169,7 +178,9 @@ final class XDriverAccountsHandler
                 $offCount++;
             }
             $pending = $pendingMap[$aid] ?? 0;
+            $accTotal = $totalMap[$aid] ?? 0;
             $totalPending += $pending;
+            $totalStocksAll += $accTotal;
 
             $nj = $nextJobMap[$aid] ?? null;
             $ll = $latestLogMap[$aid] ?? null;
@@ -179,10 +190,12 @@ final class XDriverAccountsHandler
                 'id' => $aid,
                 'handle' => (string)$acc['handle'],
                 'displayName' => isset($acc['displayName']) && trim((string)$acc['displayName']) !== '' ? trim((string)$acc['displayName']) : null,
+                'createdAt' => isset($acc['createdAt']) ? XDriverHttp::toIsoUtc((string)$acc['createdAt']) : null,
                 'isActive' => (bool)$acc['isActive'],
                 'normalPostEnabled' => $enabled,
                 'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),
                 'pendingStockCount' => $pending,
+                'totalStockCount' => $accTotal,
                 'nextScheduledAt' => $nj ? XDriverHttp::toIsoUtc((string)$nj['scheduledAt']) : null,
                 'nextJobType' => $nj ? (string)$nj['jobType'] : null,
                 'latestSuccessPost' => $ll ? [
@@ -203,6 +216,7 @@ final class XDriverAccountsHandler
                 'autoPostOnCount' => $onCount,
                 'autoPostOffCount' => $offCount,
                 'totalPendingStocks' => $totalPending,
+                'totalStocks' => $totalStocksAll,
             ],
             'accounts' => $items,
         ]);

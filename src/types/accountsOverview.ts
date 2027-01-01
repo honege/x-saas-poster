@@ -2,10 +2,12 @@ export interface AccountOverviewItem {
   id: string;
   handle: string;
   displayName?: string | null;
+  createdAt?: string | null;
   isActive: boolean;
   normalPostEnabled: boolean;
   postingApiProvider: string;
   pendingStockCount: number;
+  totalStockCount?: number;
   nextScheduledAt: string | null;
   nextJobType: string | null;
   latestSuccessPost: {
@@ -25,6 +27,7 @@ export interface AccountsOverviewResponse {
     autoPostOnCount: number;
     autoPostOffCount: number;
     totalPendingStocks: number;
+    totalStocks?: number;
   };
   accounts: AccountOverviewItem[];
 }
