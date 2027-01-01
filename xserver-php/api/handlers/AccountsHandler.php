@@ -51,17 +51,24 @@ final class XDriverAccountsHandler
             return $s === '' ? null : XDriverCrypto::encrypt($s);
         };
 
+        $rawDisplayName = trim((string)($body['displayName'] ?? ''));
+        if (mb_strlen($rawDisplayName) > 100) {
+            $rawDisplayName = mb_substr($rawDisplayName, 0, 100);
+        }
+        $displayName = $rawDisplayName !== '' ? $rawDisplayName : null;
+
         $ins = $pdo->prepare(
             'INSERT INTO `XAccount`
-             (`id`, `userId`, `handle`, `apiKey`, `apiSecret`, `accessToken`, `accessSecret`,
+             (`id`, `userId`, `handle`, `displayName`, `apiKey`, `apiSecret`, `accessToken`, `accessSecret`,
               `isActive`, `normalPostEnabled`, `postingApiProvider`, `normalPostOrder`, `normalPostFluctuation`,
               `dailyApiLimit`, `createdAt`, `updatedAt`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 15, 45, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 15, 45, ?, ?)'
         );
         $ins->execute([
             $id,
             $userId,
             $handle,
+            $displayName,
             $enc($body['apiKey'] ?? null),
             $enc($body['apiSecret'] ?? null),
             $enc($body['accessToken'] ?? null),

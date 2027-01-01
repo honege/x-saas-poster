@@ -28,6 +28,7 @@ function AddAccountForm() {
   const [verifyStatus, setVerifyStatus] = useState<"idle" | "verifying" | "success" | "error">("idle");
   const [verifyMessage, setVerifyMessage] = useState("");
   const [verifiedUsername, setVerifiedUsername] = useState("");
+  const [verifiedName, setVerifiedName] = useState("");
   const [manualLoading, setManualLoading] = useState(false);
 
   // Check URL query params for OAuth return messages
@@ -127,6 +128,7 @@ function AddAccountForm() {
       if (res.ok && data.success) {
         setVerifyStatus("success");
         setVerifiedUsername(data.username);
+        setVerifiedName(typeof data.name === "string" ? data.name.trim() : "");
         setVerifyMessage(`✓ X API接続確認OK (@${data.username})`);
         if (!handle || handle.trim() === "") {
           setHandle(`@${data.username}`);
@@ -165,6 +167,7 @@ function AddAccountForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           handle: handle || (verifiedUsername ? `@${verifiedUsername}` : ""),
+          displayName: verifiedName || undefined,
           apiKey: apiKey.trim(),
           apiSecret: apiSecret.trim(),
           accessToken: accessToken.trim(),
