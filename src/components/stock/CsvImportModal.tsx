@@ -24,6 +24,7 @@ export function CsvImportModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [csvStockType, setCsvStockType] = useState<"AUTO" | "TEXT_A" | "TEXT_B" | "MEDIA">("AUTO");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -87,10 +88,14 @@ export function CsvImportModal({
     setErrorMsg(null);
 
     try {
+      const payloadStocks =
+        csvStockType === "AUTO"
+          ? parsedRows
+          : parsedRows.map((row) => ({ ...row, stockType: csvStockType }));
       const res = await fetch(`/api/accounts/${accountId}/stock`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stocks: parsedRows }),
+        body: JSON.stringify({ stocks: payloadStocks }),
       });
 
       const data = await res.json();
@@ -112,6 +117,7 @@ export function CsvImportModal({
     setParsedRows([]);
     setSkippedCount(0);
     setErrorMsg(null);
+    setCsvStockType("AUTO");
     onClose();
   };
 
@@ -235,6 +241,33 @@ export function CsvImportModal({
             <p style={{ fontSize: "0.8rem", color: "#71717a", marginTop: "6px" }}>
               カンマ区切り（.csv）形式・UTF-8対応（ヘッダー行は自動検出してスキップ）
             </p>
+          </div>
+
+          {/* Category Selector (Auto-Threads parity, backwards-compatible AUTO default) */}
+          <div style={{ marginTop: "14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "10px 12px", borderRadius: "10px", background: "rgba(15, 23, 42, 0.65)", border: "1px solid rgba(59, 130, 246, 0.28)" }}>
+            <label htmlFor="xd-csv-stock-type" style={{ fontSize: "0.82rem", fontWeight: 700, color: "#93c5fd" }}>
+              取り込み分類
+            </label>
+            <select
+              id="xd-csv-stock-type"
+              value={csvStockType}
+              onChange={(e) => setCsvStockType(e.target.value as "AUTO" | "TEXT_A" | "TEXT_B" | "MEDIA")}
+              style={{
+                height: "36px",
+                padding: "0 10px",
+                borderRadius: "8px",
+                background: "rgba(0,0,0,0.4)",
+                border: "1px solid rgba(255,255,255,0.16)",
+                color: "#f8fafc",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+              }}
+            >
+              <option value="AUTO" style={{ background: "#0f172a" }}>自動判定（メディアあり→メディア / なし→テキストA）</option>
+              <option value="TEXT_A" style={{ background: "#0f172a" }}>テキストA</option>
+              <option value="TEXT_B" style={{ background: "#0f172a" }}>テキストB</option>
+              <option value="MEDIA" style={{ background: "#0f172a" }}>メディア</option>
+            </select>
           </div>
 
           {/* Parsing status */}
