@@ -1,160 +1,394 @@
 "use client";
 
-import Link from 'next/link';
-import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import Link from "next/link";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  CreditCard,
+  Shield,
+  Zap,
+  CheckCircle2,
+  Star,
+  Crown,
+  Check,
+  Minus,
+} from "lucide-react";
+
+type PlanFeature = {
+  label: string;
+  value: string;
+  available: boolean;
+  note?: string;
+};
+
+type PlanDef = {
+  tier: "FREE" | "LITE" | "STANDARD" | "PREMIUM" | "MASTER";
+  name: string;
+  price: string;
+  period?: string;
+  priceId?: string;
+  icon: typeof Shield;
+  accentColor: string;
+  buttonBg: string;
+  features: PlanFeature[];
+};
+
+const PLANS: PlanDef[] = [
+  {
+    tier: "FREE",
+    name: "トライアル (FREE)",
+    price: "0円",
+    icon: Shield,
+    accentColor: "#cbd5e1",
+    buttonBg: "#334155",
+    features: [
+      { label: "連携アカウント", value: "1個", available: true },
+      { label: "ストック上限", value: "10個", available: true },
+      { label: "AIリライト生成", value: "利用不可", available: false, note: "準備中" },
+      { label: "単発予約投稿", value: "利用不可", available: false, note: "準備中" },
+    ],
+  },
+  {
+    tier: "LITE",
+    name: "ライト (LITE)",
+    price: "¥980",
+    period: "/月",
+    priceId: "price_mock_lite",
+    icon: Zap,
+    accentColor: "#60a5fa",
+    buttonBg: "#2563eb",
+    features: [
+      { label: "連携アカウント", value: "3個", available: true },
+      { label: "ストック上限", value: "100個", available: true },
+      { label: "AIリライト生成", value: "100回 / 月", available: true, note: "準備中" },
+      { label: "単発予約投稿", value: "5個待ちまで", available: true, note: "準備中" },
+    ],
+  },
+  {
+    tier: "STANDARD",
+    name: "スタンダード (STANDARD)",
+    price: "¥1,980",
+    period: "/月",
+    priceId: "price_mock_standard",
+    icon: CheckCircle2,
+    accentColor: "#93c5fd",
+    buttonBg: "#2563eb",
+    features: [
+      { label: "連携アカウント", value: "10個", available: true },
+      { label: "ストック上限", value: "500個", available: true },
+      { label: "AIリライト生成", value: "500回 / 月", available: true, note: "準備中" },
+      { label: "単発予約投稿", value: "10個待ちまで", available: true, note: "準備中" },
+    ],
+  },
+  {
+    tier: "PREMIUM",
+    name: "プレミアム (PREMIUM)",
+    price: "¥2,980",
+    period: "/月",
+    priceId: "price_mock_premium",
+    icon: Star,
+    accentColor: "#34d399",
+    buttonBg: "#059669",
+    features: [
+      { label: "連携アカウント", value: "20個", available: true },
+      { label: "ストック上限", value: "700個", available: true },
+      { label: "AIリライト生成", value: "700回 / 月", available: true, note: "準備中" },
+      { label: "単発予約投稿", value: "20個待ちまで", available: true, note: "準備中" },
+    ],
+  },
+  {
+    tier: "MASTER",
+    name: "マスター (MASTER)",
+    price: "¥3,980",
+    period: "/月",
+    priceId: "price_mock_master",
+    icon: Crown,
+    accentColor: "#fbbf24",
+    buttonBg: "#d97706",
+    features: [
+      { label: "連携アカウント", value: "30個", available: true },
+      { label: "ストック上限", value: "1000個", available: true },
+      { label: "AIリライト生成", value: "1000回 / 月", available: true, note: "準備中" },
+      { label: "単発予約投稿", value: "30個待ちまで", available: true, note: "準備中" },
+    ],
+  },
+];
 
 export default function PricingPage() {
   const { data: session } = useSession();
   const router = useRouter();
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
 
-  const currentTier = (session?.user as any)?.subscriptionTier || 'FREE';
+  const currentTier = (session?.user as any)?.subscriptionTier || "FREE";
 
   const handleCheckout = async (tier: string, priceId: string) => {
     if (!session) {
-      router.push('/login');
+      router.push("/login");
       return;
     }
 
     setLoadingTier(tier);
     try {
-      const res = await fetch('/api/stripe/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          priceId, 
+      const res = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          priceId,
           userId: (session.user as any).id,
-          tier 
+          tier,
         }),
       });
       const data = await res.json();
       if (data.url) {
         window.location.href = data.url;
       } else {
-        alert('エラーが発生しました。');
+        alert("エラーが発生しました。");
       }
     } catch (err) {
       console.error(err);
-      alert('通信エラーが発生しました。');
+      alert("通信エラーが発生しました。");
     } finally {
       setLoadingTier(null);
     }
   };
 
   return (
-    <main className="container" style={{ padding: '40px 10px', maxWidth: '1200px', margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: '40px' }}>
-        <h1 style={{ fontSize: '2.5rem', fontWeight: 'bold', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '2rem' }}>💳</span> 料金プラン
+    <main
+      className="dashboard-main-container"
+      style={{
+        maxWidth: "960px",
+        margin: "0 auto",
+        padding: "16px 12px 28px",
+        width: "100%",
+        boxSizing: "border-box",
+        overflowX: "hidden",
+      }}
+    >
+      <div style={{ marginBottom: "12px" }}>
+        <h1
+          style={{
+            fontSize: "1.25rem",
+            fontWeight: 700,
+            margin: "0 0 3px 0",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            color: "#f8fafc",
+          }}
+        >
+          <CreditCard size={20} color="#60a5fa" style={{ flexShrink: 0 }} />
+          <span>料金プラン</span>
         </h1>
-        <p style={{ color: 'var(--text-muted)' }}>あなたのアカウント規模に合わせた最適なプランをお選びください。</p>
+        <p style={{ color: "var(--text-muted)", fontSize: "0.75rem", margin: 0, lineHeight: 1.4 }}>
+          アカウント規模に合わせたプランをお選びいただけます
+        </p>
       </div>
 
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-        gap: '16px',
-        alignItems: 'stretch'
-      }}>
-        
-        {/* FREE Plan */}
-        <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: '24px 20px', border: '1px solid rgba(255,255,255,0.1)', opacity: currentTier === 'FREE' ? 1 : 0.7 }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '16px', color: '#d1d5db', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🛡️</span> トライアル (FREE)
-          </h2>
-          <div style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '24px' }}>0円</div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: '#d1d5db' }}>
-            <li>✅ 連携アカウント<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>1 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ ストック上限<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>10 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ AIリライト生成<br/><span style={{ fontWeight: 'bold', color: 'gray', fontSize: '1rem' }}>利用不可</span></li>
-            <li>✅ 単発予約投稿<br/><span style={{ fontWeight: 'bold', color: 'gray', fontSize: '1rem' }}>利用不可</span></li>
-          </ul>
-          {currentTier === 'FREE' ? (
-             <button disabled className="btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>現在のプラン</button>
-          ) : (
-             <Link href="/login" className="btn" style={{ background: '#374151', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>このプランを選択</Link>
-          )}
-        </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gap: "10px",
+          alignItems: "stretch",
+        }}
+      >
+        {PLANS.map((plan) => {
+          const isCurrent = currentTier === plan.tier;
+          const Icon = plan.icon;
 
-        {/* Lite Plan */}
-        <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: '24px 20px', border: '1px solid rgba(255,255,255,0.1)', opacity: currentTier === 'LITE' ? 1 : 0.7 }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '16px', color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⚡</span> ライト (LITE)
-          </h2>
-          <div style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '24px' }}>¥980<span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/月</span></div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: '#60a5fa' }}>
-            <li>✅ 連携アカウント<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>3 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ ストック上限<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>100 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ AIリライト生成<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>100 <span style={{ fontSize: '0.7rem', color: 'gray' }}>回 / 月</span></span></li>
-            <li>✅ 単発予約投稿<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>5 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個待ちまで</span></span></li>
-          </ul>
-          {currentTier === 'LITE' ? (
-             <button disabled className="btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>現在のプラン</button>
-          ) : (
-             <button onClick={() => handleCheckout('LITE', 'price_mock_lite')} disabled={loadingTier !== null} className="btn" style={{ background: '#2563eb', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>{loadingTier === 'LITE' ? '処理中...' : 'このプランを選択'}</button>
-          )}
-        </div>
+          return (
+            <section
+              key={plan.tier}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                padding: "12px",
+                borderRadius: "12px",
+                background: isCurrent ? "rgba(30, 58, 138, 0.25)" : "rgba(15, 23, 42, 0.72)",
+                border: isCurrent
+                  ? "1px solid rgba(96, 165, 250, 0.55)"
+                  : "1px solid rgba(255, 255, 255, 0.09)",
+                boxSizing: "border-box",
+                minWidth: 0,
+              }}
+            >
+              {/* Plan Name & Monthly Price on Same Row */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  paddingBottom: "8px",
+                  borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                  <Icon size={16} color={plan.accentColor} style={{ flexShrink: 0 }} />
+                  <h2
+                    style={{
+                      fontSize: "0.92rem",
+                      fontWeight: 700,
+                      margin: 0,
+                      color: plan.accentColor,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {plan.name}
+                  </h2>
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: "2px", flexShrink: 0, whiteSpace: "nowrap" }}>
+                  <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "#f8fafc" }}>{plan.price}</span>
+                  {plan.period && (
+                    <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>{plan.period}</span>
+                  )}
+                </div>
+              </div>
 
-        {/* Standard Plan */}
-        <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: '24px 20px', border: '1px solid rgba(139, 92, 246, 0.3)', background: 'rgba(139, 92, 246, 0.05)', position: 'relative', opacity: currentTier === 'STANDARD' ? 1 : 0.7 }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '16px', color: '#a78bfa', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>✔️</span> スタンダード (STANDARD)
-          </h2>
-          <div style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '24px' }}>¥1,980<span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/月</span></div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: '#a78bfa' }}>
-            <li>✅ 連携アカウント<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>10 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ ストック上限<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>500 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ AIリライト生成<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>500 <span style={{ fontSize: '0.7rem', color: 'gray' }}>回 / 月</span></span></li>
-            <li>✅ 単発予約投稿<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>10 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個待ちまで</span></span></li>
-          </ul>
-          {currentTier === 'STANDARD' ? (
-             <button disabled className="btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>現在のプラン</button>
-          ) : (
-             <button onClick={() => handleCheckout('STANDARD', 'price_mock_standard')} disabled={loadingTier !== null} className="btn" style={{ background: '#7c3aed', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px', boxShadow: '0 0 15px rgba(124, 58, 237, 0.5)' }}>{loadingTier === 'STANDARD' ? '処理中...' : 'このプランを選択'}</button>
-          )}
-        </div>
+              {/* Compact 1-Line Feature Rows */}
+              <ul
+                style={{
+                  listStyle: "none",
+                  padding: 0,
+                  margin: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                {plan.features.map((feat) => (
+                  <li
+                    key={feat.label}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      fontSize: "0.8rem",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        color: feat.available ? "#cbd5e1" : "#64748b",
+                        minWidth: 0,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {feat.available && !feat.note ? (
+                        <Check size={14} color="#34d399" style={{ flexShrink: 0 }} />
+                      ) : (
+                        <Minus size={14} color="#64748b" style={{ flexShrink: 0 }} />
+                      )}
+                      <span>{feat.label}</span>
+                      {feat.note && (
+                        <span
+                          style={{
+                            fontSize: "0.66rem",
+                            color: "#94a3b8",
+                            border: "1px solid rgba(148, 163, 184, 0.3)",
+                            borderRadius: "4px",
+                            padding: "0 4px",
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          {feat.note}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        color: feat.available && !feat.note ? "#f8fafc" : "#94a3b8",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {feat.value}
+                    </span>
+                  </li>
+                ))}
+              </ul>
 
-        {/* Premium Plan */}
-        <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: '24px 20px', border: '1px solid rgba(255,255,255,0.1)', opacity: currentTier === 'PREMIUM' ? 1 : 0.7 }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '16px', color: '#34d399', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⭐</span> プレミアム (PREMIUM)
-          </h2>
-          <div style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '24px' }}>¥2,980<span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/月</span></div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: '#34d399' }}>
-            <li>✅ 連携アカウント<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>20 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ ストック上限<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>700 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ AIリライト生成<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>700 <span style={{ fontSize: '0.7rem', color: 'gray' }}>回 / 月</span></span></li>
-            <li>✅ 単発予約投稿<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>20 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個待ちまで</span></span></li>
-          </ul>
-          {currentTier === 'PREMIUM' ? (
-             <button disabled className="btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>現在のプラン</button>
-          ) : (
-             <button onClick={() => handleCheckout('PREMIUM', 'price_mock_premium')} disabled={loadingTier !== null} className="btn" style={{ background: '#059669', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>{loadingTier === 'PREMIUM' ? '処理中...' : 'このプランを選択'}</button>
-          )}
-        </div>
-
-        {/* Master Plan */}
-        <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: '24px 20px', border: '2px solid #a78bfa', background: 'rgba(139, 92, 246, 0.1)', position: 'relative', transform: 'scale(1.02)', opacity: currentTier === 'MASTER' ? 1 : 0.7 }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold', marginBottom: '16px', marginTop: '16px', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>👑</span> マスター (MASTER)
-          </h2>
-          <div style={{ fontSize: '2rem', fontWeight: 'bold', marginBottom: '24px' }}>¥3,980<span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/月</span></div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 32px 0', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem', color: '#fbbf24' }}>
-            <li>✅ 連携アカウント<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>30 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ ストック上限<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>1000 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個</span></span></li>
-            <li>✅ AIリライト生成<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>1000 <span style={{ fontSize: '0.7rem', color: 'gray' }}>回 / 月</span></span></li>
-            <li>✅ 単発予約投稿<br/><span style={{ fontWeight: 'bold', color: 'white', fontSize: '1rem' }}>30 <span style={{ fontSize: '0.7rem', color: 'gray' }}>個待ちまで</span></span></li>
-          </ul>
-          {currentTier === 'MASTER' ? (
-             <button disabled className="btn" style={{ background: 'rgba(255,255,255,0.1)', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>現在のプラン</button>
-          ) : (
-             <button onClick={() => handleCheckout('MASTER', 'price_mock_master')} disabled={loadingTier !== null} className="btn" style={{ background: '#d97706', color: 'white', marginTop: 'auto', textAlign: 'center', width: '100%', padding: '12px' }}>{loadingTier === 'MASTER' ? '処理中...' : 'このプランを選択'}</button>
-          )}
-        </div>
-
+              {/* Compact Unified Button (40px) */}
+              {isCurrent ? (
+                <button
+                  type="button"
+                  disabled
+                  style={{
+                    height: "40px",
+                    marginTop: "auto",
+                    width: "100%",
+                    borderRadius: "9px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    background: "rgba(255, 255, 255, 0.08)",
+                    color: "#cbd5e1",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    cursor: "default",
+                  }}
+                >
+                  現在のプラン
+                </button>
+              ) : plan.priceId ? (
+                <button
+                  type="button"
+                  onClick={() => handleCheckout(plan.tier, plan.priceId!)}
+                  disabled={loadingTier !== null}
+                  style={{
+                    height: "40px",
+                    marginTop: "auto",
+                    width: "100%",
+                    borderRadius: "9px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    background: plan.buttonBg,
+                    color: "#ffffff",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    cursor: loadingTier !== null ? "wait" : "pointer",
+                    opacity: loadingTier !== null && loadingTier !== plan.tier ? 0.65 : 1,
+                  }}
+                >
+                  {loadingTier === plan.tier ? "処理中..." : "このプランを選択"}
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  style={{
+                    height: "40px",
+                    marginTop: "auto",
+                    width: "100%",
+                    borderRadius: "9px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    background: plan.buttonBg,
+                    color: "#ffffff",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textDecoration: "none",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  このプランを選択
+                </Link>
+              )}
+            </section>
+          );
+        })}
       </div>
+
+      <p style={{ margin: "10px 2px 0", fontSize: "0.72rem", color: "#94a3b8", lineHeight: 1.5 }}>
+        ※ 「準備中」と記載のある機能は現在開発・調整中のため利用できません（契約条件・上限値自体は変更ありません）。
+      </p>
     </main>
   );
 }
