@@ -132,20 +132,50 @@ export default function DashboardClient({
   const [displayNameInput, setDisplayNameInput] = useState<string>(() => activeAccount?.displayName || "");
   const [savingDisplayName, setSavingDisplayName] = useState(false);
   const [displayNameMsg, setDisplayNameMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const displayNameTargetRef = useRef<string | null>(null);
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  const activeDisplayNameAccountIdRef = useRef<string>(activeAccountId);
+  const displayNameInputRef = useRef<string>(activeAccount?.displayName || "");
+  const displayNameSavedRef = useRef<{ accountId: string; value: string }>({
+    accountId: activeAccountId,
+    value: (activeAccount?.displayName || "").trim(),
+  });
+  const displayNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const displayNameMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const displayNameInFlightRef = useRef<{ accountId: string; value: string } | null>(null);
 
-  useEffect(() => {
-    setDisplayNameInput(activeAccount?.displayName || "");
-    setDisplayNameMsg(null);
-  }, [activeAccountId, activeAccount?.displayName]);
+  const saveDisplayName = useCallback(async (targetAccountId: string, rawValue: string) => {
+    if (!targetAccountId) return;
+    if (displayNameTimerRef.current) {
+      clearTimeout(displayNameTimerRef.current);
+      displayNameTimerRef.current = null;
+    }
+    const trimmed = rawValue.trim();
+    const knownSaved =
+      displayNameSavedRef.current.accountId === targetAccountId
+        ? displayNameSavedRef.current.value
+        : (accountsRef.current.find((a) => a.id === targetAccountId)?.displayName || "").trim();
 
-  const handleSaveDisplayName = async () => {
-    if (!activeAccount || savingDisplayName) return;
-    const targetAccountId = activeAccount.id;
-    displayNameTargetRef.current = targetAccountId;
-    const trimmed = displayNameInput.trim();
-    setSavingDisplayName(true);
-    setDisplayNameMsg(null);
+    if (trimmed === knownSaved) {
+      if (activeDisplayNameAccountIdRef.current === targetAccountId) {
+        setDisplayNameMsg((prev) => (prev?.type === "error" ? null : prev));
+      }
+      return;
+    }
+    if (
+      displayNameInFlightRef.current &&
+      displayNameInFlightRef.current.accountId === targetAccountId &&
+      displayNameInFlightRef.current.value === trimmed
+    ) {
+      return;
+    }
+
+    displayNameInFlightRef.current = { accountId: targetAccountId, value: trimmed };
+    if (activeDisplayNameAccountIdRef.current === targetAccountId) {
+      setSavingDisplayName(true);
+      setDisplayNameMsg(null);
+    }
+
     try {
       const res = await fetch(`/api/accounts/${targetAccountId}`, {
         method: "PUT",
@@ -156,29 +186,127 @@ export default function DashboardClient({
         const data = await res.json().catch(() => null);
         const confirmed: string | null =
           data && "displayName" in data ? (data.displayName ?? null) : (trimmed || null);
+        const confirmedStr = (confirmed || "").trim();
         updateAccountState(targetAccountId, { displayName: confirmed });
-        if (displayNameTargetRef.current === targetAccountId) {
-          setDisplayNameInput(confirmed || "");
+        if (displayNameSavedRef.current.accountId === targetAccountId) {
+          displayNameSavedRef.current.value = confirmedStr;
+        }
+        if (activeDisplayNameAccountIdRef.current === targetAccountId) {
+          if (displayNameInputRef.current.trim() === trimmed) {
+            displayNameInputRef.current = confirmed || "";
+            setDisplayNameInput(confirmed || "");
+          }
+          if (displayNameMsgTimerRef.current) clearTimeout(displayNameMsgTimerRef.current);
           setDisplayNameMsg({ text: "保存しました", type: "success" });
-          setTimeout(() => {
+          displayNameMsgTimerRef.current = setTimeout(() => {
             setDisplayNameMsg((prev) => (prev?.type === "success" ? null : prev));
-          }, 2500);
+          }, 2000);
         }
       } else {
         const errData = await res.json().catch(() => null);
-        if (displayNameTargetRef.current === targetAccountId) {
+        if (activeDisplayNameAccountIdRef.current === targetAccountId) {
           setDisplayNameMsg({ text: errData?.error || "保存に失敗しました", type: "error" });
         }
       }
     } catch {
-      if (displayNameTargetRef.current === targetAccountId) {
+      if (activeDisplayNameAccountIdRef.current === targetAccountId) {
         setDisplayNameMsg({ text: "通信エラーが発生しました", type: "error" });
       }
     } finally {
-      if (displayNameTargetRef.current === targetAccountId) {
+      if (
+        displayNameInFlightRef.current &&
+        displayNameInFlightRef.current.accountId === targetAccountId &&
+        displayNameInFlightRef.current.value === trimmed
+      ) {
+        displayNameInFlightRef.current = null;
+      }
+      if (activeDisplayNameAccountIdRef.current === targetAccountId) {
         setSavingDisplayName(false);
       }
     }
+  }, [updateAccountState]);
+
+  useEffect(() => {
+    const prevAccountId = activeDisplayNameAccountIdRef.current;
+    if (prevAccountId && prevAccountId !== activeAccountId) {
+      if (displayNameTimerRef.current) {
+        clearTimeout(displayNameTimerRef.current);
+        displayNameTimerRef.current = null;
+      }
+      const prevRaw = displayNameInputRef.current;
+      const prevSaved = displayNameSavedRef.current.accountId === prevAccountId ? displayNameSavedRef.current.value : "";
+      if (prevRaw.trim() !== prevSaved) {
+        void saveDisplayName(prevAccountId, prevRaw);
+      }
+    }
+    activeDisplayNameAccountIdRef.current = activeAccountId;
+    const nextAcc = accountsRef.current.find((a) => a.id === activeAccountId);
+    const nextVal = nextAcc?.displayName || "";
+    displayNameSavedRef.current = { accountId: activeAccountId, value: nextVal.trim() };
+    displayNameInputRef.current = nextVal;
+    setDisplayNameInput(nextVal);
+    setSavingDisplayName(false);
+    setDisplayNameMsg(null);
+    if (displayNameMsgTimerRef.current) {
+      clearTimeout(displayNameMsgTimerRef.current);
+      displayNameMsgTimerRef.current = null;
+    }
+  }, [activeAccountId, saveDisplayName]);
+
+  useEffect(() => {
+    const externalVal = (activeAccount?.displayName || "").trim();
+    if (displayNameSavedRef.current.accountId !== activeAccountId) return;
+    if (externalVal === displayNameSavedRef.current.value) return;
+    // Sync only if user has no pending unsaved edit for this account
+    if (
+      !displayNameTimerRef.current &&
+      !displayNameInFlightRef.current &&
+      displayNameInputRef.current.trim() === displayNameSavedRef.current.value
+    ) {
+      const rawExternal = activeAccount?.displayName || "";
+      displayNameSavedRef.current.value = externalVal;
+      displayNameInputRef.current = rawExternal;
+      setDisplayNameInput(rawExternal);
+    }
+  }, [activeAccountId, activeAccount?.displayName]);
+
+  useEffect(() => {
+    return () => {
+      if (displayNameMsgTimerRef.current) clearTimeout(displayNameMsgTimerRef.current);
+      const pendingId = activeDisplayNameAccountIdRef.current;
+      if (displayNameTimerRef.current && pendingId) {
+        clearTimeout(displayNameTimerRef.current);
+        displayNameTimerRef.current = null;
+        void saveDisplayName(pendingId, displayNameInputRef.current);
+      }
+    };
+  }, [saveDisplayName]);
+
+  const handleDisplayNameChange = (nextVal: string) => {
+    displayNameInputRef.current = nextVal;
+    setDisplayNameInput(nextVal);
+    if (displayNameMsg) setDisplayNameMsg(null);
+    if (displayNameTimerRef.current) {
+      clearTimeout(displayNameTimerRef.current);
+      displayNameTimerRef.current = null;
+    }
+    const targetId = activeAccount?.id;
+    if (!targetId) return;
+    if (nextVal.trim() === displayNameSavedRef.current.value) return;
+    displayNameTimerRef.current = setTimeout(() => {
+      displayNameTimerRef.current = null;
+      void saveDisplayName(targetId, displayNameInputRef.current);
+    }, 650);
+  };
+
+  const handleDisplayNameBlur = () => {
+    if (displayNameTimerRef.current) {
+      clearTimeout(displayNameTimerRef.current);
+      displayNameTimerRef.current = null;
+    }
+    const targetId = activeAccount?.id;
+    if (!targetId) return;
+    void saveDisplayName(targetId, displayNameInputRef.current);
   };
 
   const handleDeleteAccount = async () => {
@@ -607,70 +735,43 @@ export default function DashboardClient({
             <span>アカウント基本設定</span>
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <input
-                type="text"
-                maxLength={100}
-                value={displayNameInput}
-                onChange={(e) => setDisplayNameInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleSaveDisplayName();
-                  }
-                }}
-                placeholder="管理用表示名（任意）"
-                aria-label="アカウント表示名"
-                disabled={savingDisplayName}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  height: "34px",
-                  padding: "0 10px",
-                  borderRadius: "8px",
-                  background: "rgba(15, 23, 42, 0.7)",
-                  border: "1px solid rgba(255, 255, 255, 0.14)",
-                  color: "#f8fafc",
-                  fontSize: "0.84rem",
-                  outline: "none",
-                }}
-              />
-              <button
-                type="button"
-                onClick={handleSaveDisplayName}
-                disabled={savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")}
-                style={{
-                  height: "34px",
-                  padding: "0 12px",
-                  borderRadius: "8px",
-                  background:
-                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
-                      ? "rgba(59, 130, 246, 0.25)"
-                      : "#3b82f6",
-                  border: "1px solid rgba(96, 165, 250, 0.45)",
-                  color:
-                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
-                      ? "#94a3b8"
-                      : "#ffffff",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  cursor:
-                    savingDisplayName || displayNameInput.trim() === (activeAccount.displayName || "")
-                      ? "default"
-                      : "pointer",
-                }}
-              >
-                {savingDisplayName ? "保存中…" : "保存"}
-              </button>
-            </div>
+            <input
+              type="text"
+              maxLength={100}
+              value={displayNameInput}
+              onChange={(e) => handleDisplayNameChange(e.target.value)}
+              onBlur={handleDisplayNameBlur}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="管理用表示名（任意）"
+              aria-label="アカウント表示名"
+              style={{
+                width: "100%",
+                height: "34px",
+                padding: "0 10px",
+                borderRadius: "8px",
+                background: "rgba(15, 23, 42, 0.7)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                color: "#f8fafc",
+                fontSize: "0.84rem",
+                outline: "none",
+                boxSizing: "border-box",
+              }}
+            />
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "nowrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                 <span style={{ fontSize: "0.76rem", color: "#94a3b8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {cleanHandle ? `@${cleanHandle}` : activeAccount.handle}
                 </span>
-                {displayNameMsg && (
+                {savingDisplayName ? (
+                  <span style={{ fontSize: "0.72rem", color: "#94a3b8", whiteSpace: "nowrap", flexShrink: 0 }}>
+                    保存中…
+                  </span>
+                ) : displayNameMsg ? (
                   <span
                     style={{
                       fontSize: "0.72rem",
@@ -682,7 +783,7 @@ export default function DashboardClient({
                   >
                     {displayNameMsg.text}
                   </span>
-                )}
+                ) : null}
               </div>
               {cleanHandle && (
                 <a
