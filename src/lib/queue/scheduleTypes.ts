@@ -18,6 +18,7 @@ export interface ScheduleSlot {
   isEnabled: boolean;
   stockType?: StockTypeValue | "ALL"; // Optional line selector: TEXT_A | TEXT_B | MEDIA | ALL
   order?: "SEQUENTIAL" | "RANDOM"; // Optional per-slot order override
+  dayOfWeek?: number; // Optional JST weekday 0(Sun)..6(Sat) for weekly B-line slots
   commentTemplate?: string;
   fluctuationMinutes?: number; // Optional fluctuation jitter in minutes (+/-)
 }
@@ -140,6 +141,12 @@ export function normalizeScheduleSlot(raw: any, index: number = 0): ScheduleSlot
   const order: ScheduleSlot["order"] =
     rawOrder === "SEQUENTIAL" || rawOrder === "RANDOM" ? rawOrder : undefined;
 
+  const rawDow = raw.dayOfWeek;
+  const dayOfWeek: number | undefined =
+    typeof rawDow === "number" && Number.isInteger(rawDow) && rawDow >= 0 && rawDow <= 6
+      ? rawDow
+      : undefined;
+
   const slot: ScheduleSlot = {
     id,
     time,
@@ -152,6 +159,9 @@ export function normalizeScheduleSlot(raw: any, index: number = 0): ScheduleSlot
   }
   if (order !== undefined) {
     slot.order = order;
+  }
+  if (dayOfWeek !== undefined) {
+    slot.dayOfWeek = dayOfWeek;
   }
 
   if (commentTemplate !== undefined) {

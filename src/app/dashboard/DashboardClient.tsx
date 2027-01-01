@@ -8,17 +8,14 @@ import {
   Trash2,
   FileUp,
   Settings,
-  Clock,
-  ChevronDown,
   CheckCircle2,
   ExternalLink,
-  CalendarClock,
-  ScrollText,
   Activity,
 } from "lucide-react";
 import { useAccount, XAccountSummary } from "@/components/AccountContext";
 import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
+import { DashboardAutoPostSection } from "@/components/settings/DashboardAutoPostSection";
 import { formatAccountLabel, formatAccountShortLabel } from "@/lib/accountLabel";
 
 export type AccountStats = {
@@ -131,7 +128,6 @@ export default function DashboardClient({
   const [togglingPost, setTogglingPost] = useState(false);
   const [toggleFeedback, setToggleFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [isApiSectionOpen, setIsApiSectionOpen] = useState(false);
-  const [isScheduleLinksOpen, setIsScheduleLinksOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const handleDeleteAccount = async () => {
@@ -658,107 +654,18 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* Auto Posting Settings Section (Exact Auto-Threads 18px heading + 20px icon + 56x32 ON/OFF pill button) */}
-        <div className="at-section-row">
-          <div className="at-section-header">
-            <h3 className="at-section-title" style={{ color: "#fcd34d" }}>
-              <Clock size={20} color="#fbbf24" style={{ flexShrink: 0 }} />
-              <span>自動投稿設定</span>
-            </h3>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isAutoPostEnabled}
-              aria-label="自動投稿を切り替え"
-              onClick={handleToggleAutoPost}
-              disabled={togglingPost}
-              className="at-onoff-pill"
-              data-checked={isAutoPostEnabled ? "true" : "false"}
-            >
-              {togglingPost ? "…" : isAutoPostEnabled ? "ON" : "OFF"}
-            </button>
-          </div>
-
-          {toggleFeedback && (
-            <div style={{ fontSize: "0.74rem", marginTop: "6px", fontWeight: 600, color: toggleFeedback.type === "success" ? "#34d399" : "#f87171" }}>
-              {toggleFeedback.text}
-            </div>
-          )}
-
-          {/* Operational Status (Moved inside Auto-Post Settings as requested) */}
-          <div
-            style={{
-              marginTop: "10px",
-              padding: "8px 10px",
-              borderRadius: "8px",
-              background: "rgba(0, 0, 0, 0.24)",
-              border: "1px solid rgba(255, 255, 255, 0.06)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "8px",
-              flexWrap: "wrap",
-              fontSize: "0.74rem",
-              color: "#94a3b8",
-            }}
-          >
-            <span>
-              未投稿 <strong style={{ color: "#60a5fa" }}>{unpostedStockCount}件</strong> / 投稿済{" "}
-              <strong style={{ color: "#f8fafc" }}>{postedStockCount}件</strong>
-            </span>
-            <span style={{ color: isAutoPostEnabled && nextJob ? "#fcd34d" : "#94a3b8", fontWeight: 600 }}>
-              次回: {loadingSummary && !currentSummary ? "…" : nextJobDisplay}
-            </span>
-          </div>
-
-          {/* Collapsible 24h Schedule / Order / Queue / Logs (Auto-Threads AccountSettingsCard pattern) */}
-          <div className="at-accordion" style={{ marginTop: "10px" }}>
-            <button
-              type="button"
-              onClick={() => setIsScheduleLinksOpen((prev) => !prev)}
-              aria-expanded={isScheduleLinksOpen}
-              className="at-accordion-trigger"
-            >
-              <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#e2e8f0", display: "flex", alignItems: "center", gap: "6px" }}>
-                <Clock size={14} color="#60a5fa" />
-                時間別投稿設定（24時間）・予約
-              </span>
-              <ChevronDown
-                size={16}
-                color="#94a3b8"
-                style={{ transform: isScheduleLinksOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s ease", flexShrink: 0 }}
-              />
-            </button>
-            {isScheduleLinksOpen && (
-              <div className="at-accordion-body">
-                <div className="at-inline-link-list">
-                  <Link href={`/dashboard/settings/${activeAccount.id}`} className="at-inline-link-row">
-                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <Clock size={14} color="#60a5fa" />
-                      <span>投稿時間・順序・揺らぎ設定</span>
-                    </span>
-                    <span className="at-inline-link-arrow">開く →</span>
-                  </Link>
-                  <Link href={`/dashboard/accounts/${activeAccount.id}/queue`} className="at-inline-link-row">
-                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <CalendarClock size={14} color="#fbbf24" />
-                      <span>予約キュー</span>
-                    </span>
-                    <span className="at-inline-link-arrow">確認 →</span>
-                  </Link>
-                  <Link href={`/dashboard/accounts/${activeAccount.id}/logs`} className="at-inline-link-row">
-                    <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <ScrollText size={14} color="#93c5fd" />
-                      <span>投稿履歴ログ</span>
-                    </span>
-                    <span className="at-inline-link-arrow">確認 →</span>
-                  </Link>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
+        {/* Auto Posting Settings Section (Strict OFF = 1 row only / ON = inline details + weekly B-line) */}
+        <DashboardAutoPostSection
+          accountId={activeAccount.id}
+          isAutoPostEnabled={isAutoPostEnabled}
+          togglingPost={togglingPost}
+          toggleFeedback={toggleFeedback}
+          onToggleAutoPost={handleToggleAutoPost}
+          onSaved={() => {
+            delete summaryCache.current[activeAccount.id];
+            fetchSummary(activeAccount.id);
+          }}
+        />
       </section>
 
       {/* ⑦ Collapsible Inline Stock List (Direct Auto-Threads parity, bulk actions, A/B/Media lines) */}

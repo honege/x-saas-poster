@@ -107,6 +107,10 @@ export async function coordinateDailySchedule(
 
   const effectiveSlots = normalizeScheduleSlots(rawSlots || DEFAULT_SCHEDULE_SLOTS, true);
 
+  // Compute JST day-of-week (0=Sun..6=Sat) directly from YYYY-MM-DD (timezone-independent)
+  const [jstY, jstM, jstD] = jstDateStringYmd.split("-").map((v) => parseInt(v, 10));
+  const jstDayOfWeek = new Date(Date.UTC(jstY, jstM - 1, jstD)).getUTCDay();
+
   const result: CoordinateScheduleResult = {
     xAccountId,
     dateJst: jstDateStringYmd,
@@ -124,6 +128,19 @@ export async function coordinateDailySchedule(
         timeJst: slot.time,
         postType: slot.postType,
         status: "SKIPPED_DISABLED",
+      });
+      continue;
+    }
+
+    // Weekly B-line (or any weekday-scoped slot): skip if today's JST weekday does not match
+    if (typeof slot.dayOfWeek === "number" && slot.dayOfWeek !== jstDayOfWeek) {
+      result.skippedCount++;
+      result.results.push({
+        slotId: slot.id,
+        timeJst: slot.time,
+        postType: slot.postType,
+        status: "SKIPPED_DISABLED",
+        reason: `SKIPPED_WEEKDAY: slot dayOfWeek=${slot.dayOfWeek} != today=${jstDayOfWeek}`,
       });
       continue;
     }
@@ -152,7 +169,11 @@ export async function coordinateDailySchedule(
       slotId: slot.id,
     });
 
-    // Duplicate check: Check if a job already exists for this slot (by stable idempotencyKey or +/- margin window)
+    // Duplicate check:
+    // - Dedicated stockType lines (TEXT_A / TEXT_B / MEDIA) are anchored strictly by unique slotIdempotencyKey
+    //   so A-line and B-line slots at the exact same HH:MM can both run independently.
+    // - Legacy slots without a dedicated stockType retain the +/- margin time window check.
+    const isDedicatedLine = slot.stockType === "TEXT_A" || slot.stockType === "TEXT_B" || slot.stockType === "MEDIA";
     const windowMarginMs = Math.max(3, effectiveFluctuation + 2) * 60 * 1000;
     const windowStart = new Date(baseScheduledUtc.getTime() - windowMarginMs);
     const windowEnd = new Date(baseScheduledUtc.getTime() + windowMarginMs);
@@ -160,10 +181,12 @@ export async function coordinateDailySchedule(
     const existingJob = await prisma.postJob.findFirst({
       where: {
         xAccountId,
-        OR: [
-          { idempotencyKey: slotIdempotencyKey },
-          { scheduledAt: { gte: windowStart, lte: windowEnd } },
-        ],
+        OR: isDedicatedLine
+          ? [{ idempotencyKey: slotIdempotencyKey }]
+          : [
+              { idempotencyKey: slotIdempotencyKey },
+              { scheduledAt: { gte: windowStart, lte: windowEnd } },
+            ],
         status: { in: [JobStatus.PENDING, JobStatus.PROCESSING, JobStatus.COMPLETED] },
       },
       select: { id: true },
