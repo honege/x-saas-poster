@@ -6,13 +6,11 @@ import { signOut } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
+  List,
   Users,
-  FileText,
   History,
-  Settings,
-  SlidersHorizontal,
-  Target,
   HelpCircle,
+  BookOpen,
   CreditCard,
   LogOut,
   Menu,
@@ -27,6 +25,15 @@ import { extractAccountIdFromPathname } from "@/lib/clientRouteParam";
 type SidebarProps = {
   user: { name?: string | null; email?: string | null; subscriptionTier: string };
   accounts?: any[];
+};
+
+type NavItem = {
+  name: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  exact?: boolean;
+  requiresAccount?: boolean;
+  matchPrefix?: string;
 };
 
 export default function DashboardSidebar({ user, accounts: initialAccounts }: SidebarProps) {
@@ -65,6 +72,17 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
     setIsMobileOpen(false);
   }, [pathname]);
 
+  // Lock background scrolling while full-screen mobile menu is open
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!isMobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMobileOpen]);
+
   const selectedAccountId =
     contextSelectedId || pathAccountId || queryAccountId || (accounts.length > 0 ? accounts[0].id : undefined);
 
@@ -101,62 +119,70 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
     }
   };
 
-  const navItems = [
+  // Unified menu definition shared by both PC sidebar and full-screen mobile menu
+  const navItems: NavItem[] = [
     { name: "アカウント＆ストック", href: "/dashboard", icon: LayoutDashboard, exact: true },
-    { name: "アカウント一覧", href: "/dashboard/accounts", icon: Users, exact: true },
+    { name: "アカウント一覧", href: "/dashboard/accounts", icon: List, exact: true },
     {
-      name: "自動ポスト (CSV)",
-      href: `/dashboard/accounts/${selectedAccountId}/stock`,
-      icon: FileText,
+      name: "ライバル観察",
+      href: selectedAccountId ? `/dashboard/targets/${selectedAccountId}` : "/dashboard",
+      icon: Users,
       requiresAccount: true,
+      matchPrefix: "/dashboard/targets",
     },
     {
       name: "マイタイムライン",
-      href: `/dashboard/accounts/${selectedAccountId}/timeline`,
+      href: selectedAccountId ? `/dashboard/accounts/${selectedAccountId}/timeline` : "/dashboard",
       icon: History,
       requiresAccount: true,
+      matchPrefix: "/timeline",
     },
-    {
-      name: "ターゲット設定",
-      href: `/dashboard/targets/${selectedAccountId}`,
-      icon: Target,
-      requiresAccount: true,
-    },
-    {
-      name: "アカウント設定",
-      href: `/dashboard/settings/${selectedAccountId}`,
-      icon: Settings,
-      requiresAccount: true,
-    },
-    { name: "一括設定", href: "/dashboard/global-settings", icon: SlidersHorizontal },
+    { name: "ご利用ガイド", href: "/guide", icon: HelpCircle, exact: true },
+    { name: "API取得手順", href: "/guide/api", icon: BookOpen, exact: true },
+    { name: "料金プラン", href: "/pricing", icon: CreditCard, exact: true },
   ];
 
-  const bottomItems = [
-    { name: "ご利用ガイド", href: "/guide", icon: HelpCircle },
-    { name: "料金プラン", href: "/pricing", icon: CreditCard },
-  ];
+  const isNavActive = (item: NavItem) => {
+    if (item.exact) return pathname === item.href;
+    if (item.matchPrefix) return Boolean(pathname?.includes(item.matchPrefix));
+    return Boolean(pathname?.includes(item.href.split("?")[0]));
+  };
+
+  const handleLogout = () => {
+    setIsMobileOpen(false);
+    signOut({ callbackUrl: "/login" });
+  };
 
   return (
     <aside className="sidebar">
-      {/* Unified Auto-Threads Style Compact Header / Mobile Top Bar */}
+      {/* Unified Header / Mobile Top Bar (single close button lives here when open) */}
       <div className="sidebar-topbar">
-        <Link href="/" className="sidebar-brand">
+        <Link href="/" className="sidebar-brand" onClick={() => setIsMobileOpen(false)}>
           <div className="sidebar-brand-badge">XD</div>
           <span className="sidebar-brand-text">X-Driver</span>
         </Link>
         <button
           type="button"
           className="mobile-menu-btn"
-          onClick={() => setIsMobileOpen(!isMobileOpen)}
-          aria-label="メニュー"
+          onClick={() => setIsMobileOpen((prev) => !prev)}
+          aria-label={isMobileOpen ? "メニューを閉じる" : "メニューを開く"}
+          aria-expanded={isMobileOpen}
         >
-          {isMobileOpen ? <X size={18} /> : <><Menu size={17} /><span>メニュー</span></>}
+          {isMobileOpen ? (
+            <X size={20} />
+          ) : (
+            <>
+              <Menu size={18} />
+              <span>メニュー</span>
+            </>
+          )}
         </button>
       </div>
 
+      {/* Desktop Sidebar + Full-Screen Mobile Overlay */}
       <div className={`sidebar-content ${isMobileOpen ? "open" : ""}`}>
-        {/* Compact Sidebar Account Switcher (PC / Drawer) */}
-        <div style={{ padding: "14px 14px 10px" }}>
+        {/* PC-only Account Switcher (removed from mobile menu per Phase UI-13) */}
+        <div className="sidebar-desktop-switcher">
           <div style={{ fontSize: "0.72rem", color: "#9ca3af", fontWeight: 600, marginBottom: "6px" }}>
             操作中のアカウント
           </div>
@@ -190,14 +216,12 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
           </div>
         </div>
 
-        {/* Main Navigation */}
-        <nav style={{ flex: 1, overflowY: "auto", padding: "6px 12px" }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+        {/* Navigation Links (Shared definition, scrollable inside menu only) */}
+        <nav className="sidebar-nav-scroll">
+          <div className="sidebar-nav-list">
             {navItems.map((item) => {
               if (item.requiresAccount && !selectedAccountId) return null;
-              const isActive = item.exact
-                ? pathname === item.href
-                : Boolean(pathname?.includes(item.href.split("?")[0]));
+              const isActive = isNavActive(item);
               const Icon = item.icon;
               return (
                 <Link
@@ -208,36 +232,9 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
                   data-active={isActive ? "true" : "false"}
                 >
                   <Icon
-                    size={18}
-                    style={{ color: isActive ? "#60a5fa" : "#94a3b8", flexShrink: 0 }}
+                    size={20}
+                    style={{ color: isActive ? "#60a5fa" : "#93c5fd", flexShrink: 0 }}
                   />
-                  <span>{item.name}</span>
-                </Link>
-              );
-            })}
-          </div>
-
-          <div
-            style={{
-              marginTop: "18px",
-              paddingTop: "12px",
-              borderTop: "1px solid rgba(255,255,255,0.06)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "2px",
-            }}
-          >
-            {bottomItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  onClick={() => setIsMobileOpen(false)}
-                  className="sidebar-nav-link"
-                  style={{ fontSize: "0.82rem", padding: "8px 13px" }}
-                >
-                  <Icon size={16} style={{ color: "#9ca3af", flexShrink: 0 }} />
                   <span>{item.name}</span>
                 </Link>
               );
@@ -245,111 +242,28 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
           </div>
         </nav>
 
-        {/* Plan Badge & Account Count */}
-        <div style={{ padding: "10px 14px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <div
-            style={{
-              backgroundColor: "rgba(255,255,255,0.03)",
-              borderRadius: "12px",
-              padding: "10px 12px",
-              border: "1px solid rgba(255,255,255,0.06)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "0.78rem",
-            }}
-          >
-            <span
-              style={{
-                fontWeight: 700,
-                background: "rgba(59, 130, 246, 0.2)",
-                border: "1px solid rgba(59, 130, 246, 0.35)",
-                color: "#60a5fa",
-                padding: "2px 8px",
-                borderRadius: "6px",
-              }}
-            >
-              {user.subscriptionTier}
-            </span>
-            <span style={{ color: "#d1d5db", fontWeight: 600 }}>
-              連携 {accounts.length}件
-            </span>
-          </div>
-        </div>
-
-        {/* User Profile & Logout */}
-        <div
-          style={{
-            padding: "12px 14px",
-            borderTop: "1px solid rgba(255,255,255,0.06)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden" }}>
-            <div
-              style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "9999px",
-                background: "#3b82f6",
-                border: "1px solid rgba(96, 165, 250, 0.4)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-                flexShrink: 0,
-              }}
-            >
-              <UserIcon size={15} />
+        {/* Bottom User Email & Logout (Auto-Threads layout, X-Driver navy/blue palette) */}
+        <div className="sidebar-user-footer">
+          <div className="sidebar-user-meta">
+            <div className="sidebar-user-avatar">
+              <UserIcon size={16} />
             </div>
-            <div style={{ overflow: "hidden" }}>
-              <div
-                style={{
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  color: "#fff",
-                  whiteSpace: "nowrap",
-                  textOverflow: "ellipsis",
-                  overflow: "hidden",
-                }}
-              >
-                {user.name || "ログイン中"}
-              </div>
-              <div
-                style={{
-                  fontSize: "0.68rem",
-                  color: "#9ca3af",
-                  whiteSpace: "nowrap",
-                  textOverflow: "ellipsis",
-                  overflow: "hidden",
-                }}
-              >
-                {user.email}
-              </div>
+            <div className="sidebar-user-text">
+              <span className="sidebar-user-label">ログイン中</span>
+              <span className="sidebar-user-email" title={user.email || ""}>
+                {user.email || user.name || "-"}
+              </span>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => signOut({ callbackUrl: "/login" })}
-            style={{
-              background: "rgba(239, 68, 68, 0.1)",
-              border: "1px solid rgba(239, 68, 68, 0.22)",
-              color: "#fca5a5",
-              cursor: "pointer",
-              padding: "6px 8px",
-              borderRadius: "9px",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
+            onClick={handleLogout}
+            className="sidebar-logout-btn"
             title="ログアウト"
             aria-label="ログアウト"
           >
             <LogOut size={15} />
+            <span>ログアウト</span>
           </button>
         </div>
       </div>
