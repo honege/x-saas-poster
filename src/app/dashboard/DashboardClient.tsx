@@ -26,6 +26,8 @@ export type AccountStats = {
   postedStockCount: number;
   totalStockCount: number;
   textStockCount?: number;
+  textAStockCount?: number;
+  textBStockCount?: number;
   mediaStockCount?: number;
   allAccountsTotalStockCount?: number;
   nextJob: {
@@ -401,7 +403,8 @@ export default function DashboardClient({
   const unpostedStockCount = currentSummary?.stats?.unpostedStockCount ?? 0;
   const postedStockCount = currentSummary?.stats?.postedStockCount ?? 0;
   const totalStockCount = currentSummary?.stats?.totalStockCount ?? 0;
-  const textStockCount = currentSummary?.stats?.textStockCount;
+  const textAStockCount = currentSummary?.stats?.textAStockCount;
+  const textBStockCount = currentSummary?.stats?.textBStockCount;
   const mediaStockCount = currentSummary?.stats?.mediaStockCount;
   const allAccountsTotalStockCount = currentSummary?.stats?.allAccountsTotalStockCount;
   const successCount = currentSummary?.monthlyStats?.successCount ?? 0;
@@ -470,7 +473,7 @@ export default function DashboardClient({
                 </strong>
               </span>
             </div>
-            <div className="at-stats-lower" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+            <div className="at-stats-lower" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
               <span
                 className="at-stat-pill"
                 style={{
@@ -479,7 +482,7 @@ export default function DashboardClient({
                   color: "#93c5fd",
                 }}
               >
-                テキスト {typeof textStockCount === "number" ? `${textStockCount}件` : "…"}
+                テキストA {typeof textAStockCount === "number" ? `${textAStockCount}件` : "…"}
               </span>
               <span
                 className="at-stat-pill"
@@ -487,6 +490,16 @@ export default function DashboardClient({
                   background: "rgba(16, 185, 129, 0.15)",
                   border: "1px solid rgba(16, 185, 129, 0.3)",
                   color: "#6ee7b7",
+                }}
+              >
+                テキストB {typeof textBStockCount === "number" ? `${textBStockCount}件` : "…"}
+              </span>
+              <span
+                className="at-stat-pill"
+                style={{
+                  background: "rgba(245, 158, 11, 0.15)",
+                  border: "1px solid rgba(245, 158, 11, 0.3)",
+                  color: "#fcd34d",
                 }}
               >
                 メディア {typeof mediaStockCount === "number" ? `${mediaStockCount}件` : "…"}
@@ -748,9 +761,10 @@ export default function DashboardClient({
 
       </section>
 
-      {/* ⑦ Collapsible Inline Stock List (Direct Auto-Threads parity, zero redirect links) */}
+      {/* ⑦ Collapsible Inline Stock List (Direct Auto-Threads parity, bulk actions, A/B/Media lines) */}
       <DashboardStockAccordion
         accountId={activeAccount.id}
+        accounts={accounts}
         totalStockCount={totalStockCount}
         onCountsChanged={() => {
           delete summaryCache.current[activeAccount.id];

@@ -22,6 +22,7 @@ final class XDriverContentHandler
 
         if ($method === 'GET') {
             $filter = (string)($_GET['filter'] ?? 'pending');
+            $stockTypeFilter = strtoupper(trim((string)($_GET['stockType'] ?? 'ALL')));
             $query = trim((string)($_GET['q'] ?? $_GET['search'] ?? ''));
             $page = max(1, (int)($_GET['page'] ?? 1));
             $pageSize = (int)($_GET['pageSize'] ?? 5);
@@ -37,6 +38,14 @@ final class XDriverContentHandler
             } elseif ($filter === 'posted') {
                 $where[] = '`isPosted` = 1';
             }
+            if (in_array($stockTypeFilter, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)) {
+                if ($stockTypeFilter === 'TEXT_A') {
+                    $where[] = "(`stockType` = 'TEXT_A' OR `stockType` IS NULL OR `stockType` = '')";
+                } else {
+                    $where[] = '`stockType` = ?';
+                    $params[] = $stockTypeFilter;
+                }
+            }
             if ($query !== '') {
                 $where[] = '(`content` LIKE ? OR `replyContent` LIKE ?)';
                 $like = '%' . $query . '%';
@@ -51,7 +60,7 @@ final class XDriverContentHandler
 
             // Query 1: Paginated slice (zero full-table fetch)
             $stmt = $pdo->prepare(
-                "SELECT `id`, `xAccountId`, `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `isPosted`, `createdAt`
+                "SELECT `id`, `xAccountId`, `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `isPosted`, `stockType`, `createdAt`
                  FROM `NormalPostStock` WHERE {$whereSql} ORDER BY {$orderSql} LIMIT {$pageSize} OFFSET {$offset}"
             );
             $stmt->execute($params);
@@ -63,17 +72,34 @@ final class XDriverContentHandler
                 'replyContent' => $r['replyContent'] ?? null,
                 'replyMediaUrls' => $r['replyMediaUrls'] ?? null,
                 'isPosted' => (bool)$r['isPosted'],
+                'stockType' => in_array((string)($r['stockType'] ?? ''), ['TEXT_A', 'TEXT_B', 'MEDIA'], true)
+                    ? (string)$r['stockType']
+                    : 'TEXT_A',
                 'createdAt' => XDriverHttp::toIsoUtc((string)$r['createdAt']),
             ], $stmt->fetchAll());
 
-            // Query 2: Single GROUP BY count (Phase 8-27 optimization)
+            // Query 2: Single GROUP BY count (Phase 8-27 + Phase UI-09 category counts)
             $cntStmt = $pdo->prepare(
-                'SELECT `isPosted`, COUNT(*) AS cnt FROM `NormalPostStock` WHERE `xAccountId` = ? GROUP BY `isPosted`'
+                "SELECT
+                    `isPosted`,
+                    COUNT(*) AS cnt,
+                    SUM(CASE WHEN `stockType` = 'MEDIA' THEN 1 ELSE 0 END) AS media_cnt,
+                    SUM(CASE WHEN `stockType` = 'TEXT_B' THEN 1 ELSE 0 END) AS text_b_cnt,
+                    SUM(CASE WHEN `stockType` = 'TEXT_A' OR `stockType` IS NULL OR `stockType` = '' THEN 1 ELSE 0 END) AS text_a_cnt
+                 FROM `NormalPostStock`
+                 WHERE `xAccountId` = ?
+                 GROUP BY `isPosted`"
             );
             $cntStmt->execute([$accountId]);
             $pendingCount = 0;
             $postedCount = 0;
+            $catTextA = 0;
+            $catTextB = 0;
+            $catMedia = 0;
             foreach ($cntStmt->fetchAll() as $g) {
+                $catTextA += (int)($g['text_a_cnt'] ?? 0);
+                $catTextB += (int)($g['text_b_cnt'] ?? 0);
+                $catMedia += (int)($g['media_cnt'] ?? 0);
                 if ((int)$g['isPosted'] === 0) {
                     $pendingCount = (int)$g['cnt'];
                 } else {
@@ -82,7 +108,7 @@ final class XDriverContentHandler
             }
             $totalCount = $pendingCount + $postedCount;
 
-            if ($query !== '') {
+            if ($query !== '' || in_array($stockTypeFilter, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)) {
                 $fStmt = $pdo->prepare("SELECT COUNT(*) FROM `NormalPostStock` WHERE {$whereSql}");
                 $fStmt->execute($params);
                 $filteredCount = (int)$fStmt->fetchColumn();
@@ -110,6 +136,11 @@ final class XDriverContentHandler
                     'pending' => $pendingCount,
                     'posted' => $postedCount,
                 ],
+                'categoryCounts' => [
+                    'TEXT_A' => $catTextA,
+                    'TEXT_B' => $catTextB,
+                    'MEDIA' => $catMedia,
+                ],
             ]);
         }
 
@@ -128,21 +159,35 @@ final class XDriverContentHandler
                     if ($content === '') {
                         continue;
                     }
+                    $mUrls = self::normalizeMediaCsv($item['mediaUrls'] ?? null);
+                    $rmUrls = self::normalizeMediaCsv($item['replyMediaUrls'] ?? null);
+                    $rawSt = strtoupper(trim((string)($item['stockType'] ?? $body['stockType'] ?? '')));
+                    $resolvedSt = in_array($rawSt, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)
+                        ? $rawSt
+                        : (($mUrls !== null || $rmUrls !== null) ? 'MEDIA' : 'TEXT_A');
                     $itemsToInsert[] = [
                         'content' => $content,
-                        'mediaUrls' => self::normalizeMediaCsv($item['mediaUrls'] ?? null),
+                        'mediaUrls' => $mUrls,
                         'replyContent' => self::nullIfEmpty($item['replyContent'] ?? null),
-                        'replyMediaUrls' => self::normalizeMediaCsv($item['replyMediaUrls'] ?? null),
+                        'replyMediaUrls' => $rmUrls,
+                        'stockType' => $resolvedSt,
                     ];
                 }
             } elseif (isset($body['content'])) {
                 $content = trim((string)$body['content']);
                 if ($content !== '') {
+                    $mUrls = self::normalizeMediaCsv($body['mediaUrls'] ?? null);
+                    $rmUrls = self::normalizeMediaCsv($body['replyMediaUrls'] ?? null);
+                    $rawSt = strtoupper(trim((string)($body['stockType'] ?? '')));
+                    $resolvedSt = in_array($rawSt, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)
+                        ? $rawSt
+                        : (($mUrls !== null || $rmUrls !== null) ? 'MEDIA' : 'TEXT_A');
                     $itemsToInsert[] = [
                         'content' => $content,
-                        'mediaUrls' => self::normalizeMediaCsv($body['mediaUrls'] ?? null),
+                        'mediaUrls' => $mUrls,
                         'replyContent' => self::nullIfEmpty($body['replyContent'] ?? null),
-                        'replyMediaUrls' => self::normalizeMediaCsv($body['replyMediaUrls'] ?? null),
+                        'replyMediaUrls' => $rmUrls,
+                        'stockType' => $resolvedSt,
                     ];
                 }
             }
@@ -153,8 +198,8 @@ final class XDriverContentHandler
 
             $now = XDriverHttp::nowUtcDb();
             $ins = $pdo->prepare(
-                'INSERT INTO `NormalPostStock` (`id`, `xAccountId`, `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `isPosted`, `createdAt`)
-                 VALUES (?, ?, ?, ?, ?, ?, 0, ?)'
+                'INSERT INTO `NormalPostStock` (`id`, `xAccountId`, `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `isPosted`, `stockType`, `createdAt`)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)'
             );
             $created = [];
             $pdo->beginTransaction();
@@ -168,6 +213,7 @@ final class XDriverContentHandler
                         $item['mediaUrls'],
                         $item['replyContent'],
                         $item['replyMediaUrls'],
+                        $item['stockType'],
                         $now,
                     ]);
                     $created[] = [
@@ -178,6 +224,7 @@ final class XDriverContentHandler
                         'replyContent' => $item['replyContent'],
                         'replyMediaUrls' => $item['replyMediaUrls'],
                         'isPosted' => false,
+                        'stockType' => $item['stockType'],
                         'createdAt' => XDriverHttp::toIsoUtc($now),
                     ];
                 }
@@ -229,6 +276,13 @@ final class XDriverContentHandler
                 $sets[] = '`isPosted` = ?';
                 $vals[] = $body['isPosted'] ? 1 : 0;
             }
+            if (array_key_exists('stockType', $body)) {
+                $st = strtoupper(trim((string)$body['stockType']));
+                if (in_array($st, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)) {
+                    $sets[] = '`stockType` = ?';
+                    $vals[] = $st;
+                }
+            }
 
             if (empty($sets)) {
                 XDriverHttp::json(['error' => '更新項目がありません。'], 400);
@@ -259,6 +313,9 @@ final class XDriverContentHandler
                     'replyContent' => $row['replyContent'] ?? null,
                     'replyMediaUrls' => $row['replyMediaUrls'] ?? null,
                     'isPosted' => (bool)$row['isPosted'],
+                    'stockType' => in_array((string)($row['stockType'] ?? ''), ['TEXT_A', 'TEXT_B', 'MEDIA'], true)
+                        ? (string)$row['stockType']
+                        : 'TEXT_A',
                     'createdAt' => XDriverHttp::toIsoUtc((string)$row['createdAt']),
                 ],
             ]);
@@ -276,6 +333,150 @@ final class XDriverContentHandler
         }
 
         XDriverHttp::json(['error' => 'Method not allowed'], 405);
+    }
+
+    /**
+     * POST /api/accounts/{id}/stock/bulk
+     * Supports:
+     *  - action: "update_type" (ids[], stockType: TEXT_A|TEXT_B|MEDIA)
+     *  - action: "delete"      (ids[]) - atomic transaction, cancels PENDING jobs, protects PROCESSING jobs
+     *  - action: "copy"        (ids[], targetAccountId) - copies as unposted (isPosted=0), preserves parent+reply+media+stockType
+     */
+    public static function stockBulk(PDO $pdo, array $user, string $accountId): void
+    {
+        $userId = (string)$user['id'];
+        XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
+        $body = XDriverHttp::readJsonBody();
+        $action = trim((string)($body['action'] ?? ''));
+        $rawIds = $body['ids'] ?? [];
+        if (!is_array($rawIds)) {
+            XDriverHttp::json(['error' => 'ids array required'], 400);
+        }
+        $ids = array_values(array_unique(array_filter(array_map(static fn($v) => trim((string)$v), $rawIds), static fn($s) => $s !== '')));
+        if (empty($ids)) {
+            XDriverHttp::json(['error' => '対象ストックが選択されていません。'], 400);
+        }
+        if (count($ids) > 500) {
+            XDriverHttp::json(['error' => '一度に操作できる件数は最大500件です。'], 400);
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        if ($action === 'update_type') {
+            $stockType = strtoupper(trim((string)($body['stockType'] ?? '')));
+            if (!in_array($stockType, ['TEXT_A', 'TEXT_B', 'MEDIA'], true)) {
+                XDriverHttp::json(['error' => '不正な分類です。'], 400);
+            }
+            $params = array_merge([$stockType, $accountId], $ids);
+            $upd = $pdo->prepare("UPDATE `NormalPostStock` SET `stockType` = ? WHERE `xAccountId` = ? AND `id` IN ({$placeholders})");
+            $upd->execute($params);
+            XDriverHttp::json(['success' => true, 'updatedCount' => $upd->rowCount(), 'stockType' => $stockType]);
+        }
+
+        if ($action === 'delete') {
+            $pdo->beginTransaction();
+            try {
+                // Find PROCESSING-protected stock IDs referenced by active jobs
+                $procStmt = $pdo->prepare(
+                    "SELECT `sourceTweetId` FROM `PostJob`
+                     WHERE `xAccountId` = ? AND `status` = 'PROCESSING' AND `sourceTweetId` IN ({$placeholders})
+                     FOR UPDATE"
+                );
+                $procStmt->execute(array_merge([$accountId], $ids));
+                $protectedIds = array_map(static fn($r) => (string)$r['sourceTweetId'], $procStmt->fetchAll());
+                $deletableIds = array_values(array_diff($ids, $protectedIds));
+
+                $canceledJobs = 0;
+                $deletedStocks = 0;
+                if (!empty($deletableIds)) {
+                    $delPh = implode(',', array_fill(0, count($deletableIds), '?'));
+                    // Cancel unstarted PENDING jobs referencing deletable stocks
+                    $jobDel = $pdo->prepare(
+                        "DELETE FROM `PostJob`
+                         WHERE `xAccountId` = ? AND `status` = 'PENDING' AND `sourceTweetId` IN ({$delPh})"
+                    );
+                    $jobDel->execute(array_merge([$accountId], $deletableIds));
+                    $canceledJobs = $jobDel->rowCount();
+
+                    // Delete selected stocks
+                    $stkDel = $pdo->prepare(
+                        "DELETE FROM `NormalPostStock`
+                         WHERE `xAccountId` = ? AND `id` IN ({$delPh})"
+                    );
+                    $stkDel->execute(array_merge([$accountId], $deletableIds));
+                    $deletedStocks = $stkDel->rowCount();
+                }
+
+                $pdo->commit();
+                XDriverHttp::json([
+                    'success' => true,
+                    'deletedCount' => $deletedStocks,
+                    'canceledJobsCount' => $canceledJobs,
+                    'protectedCount' => count($protectedIds),
+                ]);
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                XDriverHttp::json(['error' => '一括削除に失敗しました。'], 500);
+            }
+        }
+
+        if ($action === 'copy') {
+            $targetAccountId = trim((string)($body['targetAccountId'] ?? ''));
+            if ($targetAccountId === '') {
+                XDriverHttp::json(['error' => 'コピー先アカウントを指定してください。'], 400);
+            }
+            // Strict ownership check on destination account too!
+            XDriverSecurity::requireOwnedAccount($pdo, $targetAccountId, $userId);
+
+            $sel = $pdo->prepare(
+                "SELECT `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `stockType`
+                 FROM `NormalPostStock`
+                 WHERE `xAccountId` = ? AND `id` IN ({$placeholders})
+                 ORDER BY `createdAt` ASC, `id` ASC"
+            );
+            $sel->execute(array_merge([$accountId], $ids));
+            $rows = $sel->fetchAll();
+            if (empty($rows)) {
+                XDriverHttp::json(['error' => 'コピー対象のストックが見つかりません。'], 404);
+            }
+
+            $now = XDriverHttp::nowUtcDb();
+            $ins = $pdo->prepare(
+                'INSERT INTO `NormalPostStock` (`id`, `xAccountId`, `content`, `mediaUrls`, `replyContent`, `replyMediaUrls`, `isPosted`, `stockType`, `createdAt`)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)'
+            );
+            $pdo->beginTransaction();
+            try {
+                $copied = 0;
+                foreach ($rows as $r) {
+                    $st = in_array((string)($r['stockType'] ?? ''), ['TEXT_A', 'TEXT_B', 'MEDIA'], true)
+                        ? (string)$r['stockType']
+                        : 'TEXT_A';
+                    $ins->execute([
+                        XDriverHttp::uuidv4(),
+                        $targetAccountId,
+                        (string)$r['content'],
+                        $r['mediaUrls'] ?? null,
+                        $r['replyContent'] ?? null,
+                        $r['replyMediaUrls'] ?? null,
+                        $st,
+                        $now,
+                    ]);
+                    $copied++;
+                }
+                $pdo->commit();
+                XDriverHttp::json(['success' => true, 'copiedCount' => $copied, 'targetAccountId' => $targetAccountId], 201);
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                XDriverHttp::json(['error' => 'コピーに失敗しました。'], 500);
+            }
+        }
+
+        XDriverHttp::json(['error' => 'Unsupported bulk action'], 400);
     }
 
     /**

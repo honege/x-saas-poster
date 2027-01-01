@@ -5,11 +5,13 @@ import { generateIdempotencyKey } from "./idempotency";
 import { JobPayloadSnapshot } from "./types";
 
 export type StockCategory = "NORMAL" | "BUZZ";
+export type StockLineType = "TEXT_A" | "TEXT_B" | "MEDIA" | "ALL";
 
 export interface EnqueueNormalPostOptions {
   xAccountId: string;
   scheduledAt: Date;
   category?: StockCategory; // NORMAL or BUZZ
+  stockType?: StockLineType; // Optional strict line filter (never falls back across lines)
   order?: "RANDOM" | "SEQUENTIAL";
   customTextOverride?: string;
   customIdempotencyKey?: string;
@@ -31,7 +33,7 @@ export async function enqueueNormalPost(
   options: EnqueueNormalPostOptions,
   prisma: PrismaClient = defaultPrisma
 ): Promise<EnqueueResult> {
-  const { xAccountId, scheduledAt, category = "NORMAL", order = "RANDOM" } = options;
+  const { xAccountId, scheduledAt, category = "NORMAL", stockType, order = "RANDOM" } = options;
 
   // 1. Check account exists (minimal column select to reduce DB egress)
   const account = await prisma.xAccount.findUnique({
@@ -44,18 +46,23 @@ export async function enqueueNormalPost(
   }
 
   // 2. Fetch unposted stock candidates (only required fields)
-  // Filter by category if category field exists or using tags/defaults
+  // Strict stockType filtering: if a line has 0 stocks, NEVER replenish from another line.
+  const whereClause: any = {
+    xAccountId,
+    isPosted: false,
+  };
+  if (stockType === "TEXT_A" || stockType === "TEXT_B" || stockType === "MEDIA") {
+    whereClause.stockType = stockType;
+  }
   const unpostedStocks = await prisma.normalPostStock.findMany({
-    where: {
-      xAccountId,
-      isPosted: false,
-    },
+    where: whereClause,
     select: {
       id: true,
       content: true,
       mediaUrls: true,
       replyContent: true,
       replyMediaUrls: true,
+      stockType: true,
     },
     orderBy: [
       { createdAt: "asc" },
@@ -115,6 +122,7 @@ export async function enqueueNormalPost(
     jobType: JobType.NORMAL_POST,
     extra: {
       category,
+      stockType: (selectedStock as any).stockType || stockType || "TEXT_A",
       order,
       enqueuedAt: new Date().toISOString(),
     },

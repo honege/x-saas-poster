@@ -427,6 +427,66 @@ export default function ScheduleSettingsPanel({ accountId }: { accountId: string
                     💬 引用投稿 (QUOTE_POST)
                   </option>
                 </select>
+
+                {(slot.postType === "NORMAL_POST" || slot.postType === "BUZZ_POST") && (
+                  <>
+                    <select
+                      value={slot.stockType || "ALL"}
+                      onChange={(e) =>
+                        updateSlot(slot.id, {
+                          stockType: e.target.value as any,
+                        })
+                      }
+                      aria-label="投稿ライン分類"
+                      style={{
+                        padding: "4px 8px",
+                        fontSize: "0.8rem",
+                        borderRadius: "6px",
+                        background:
+                          slot.stockType === "TEXT_B"
+                            ? "rgba(16, 185, 129, 0.2)"
+                            : slot.stockType === "MEDIA"
+                            ? "rgba(245, 158, 11, 0.2)"
+                            : "rgba(59, 130, 246, 0.2)",
+                        color:
+                          slot.stockType === "TEXT_B"
+                            ? "#6ee7b7"
+                            : slot.stockType === "MEDIA"
+                            ? "#fcd34d"
+                            : "#93c5fd",
+                        border: "1px solid rgba(255, 255, 255, 0.15)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <option value="ALL" style={{ background: "#1e293b", color: "#fff" }}>全分類</option>
+                      <option value="TEXT_A" style={{ background: "#1e293b", color: "#fff" }}>テキストA</option>
+                      <option value="TEXT_B" style={{ background: "#1e293b", color: "#fff" }}>テキストB</option>
+                      <option value="MEDIA" style={{ background: "#1e293b", color: "#fff" }}>メディア</option>
+                    </select>
+                    <select
+                      value={slot.order || ""}
+                      onChange={(e) =>
+                        updateSlot(slot.id, {
+                          order: (e.target.value || undefined) as any,
+                        })
+                      }
+                      aria-label="枠ごとの投稿順序"
+                      style={{
+                        padding: "4px 8px",
+                        fontSize: "0.8rem",
+                        borderRadius: "6px",
+                        background: "rgba(15, 23, 42, 0.7)",
+                        color: "#e2e8f0",
+                        border: "1px solid rgba(255, 255, 255, 0.15)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <option value="" style={{ background: "#1e293b", color: "#fff" }}>順序: 既定</option>
+                      <option value="SEQUENTIAL" style={{ background: "#1e293b", color: "#fff" }}>古い順</option>
+                      <option value="RANDOM" style={{ background: "#1e293b", color: "#fff" }}>ランダム</option>
+                    </select>
+                  </>
+                )}
               </div>
 
               <button

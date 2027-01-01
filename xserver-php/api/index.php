@@ -175,6 +175,9 @@ try {
         if ($sub === '/stock/clear' && ($method === 'GET' || $method === 'POST' || $method === 'DELETE')) {
             XDriverContentHandler::stockClear($pdo, $user, $accountId, $method);
         }
+        if ($sub === '/stock/bulk' && $method === 'POST') {
+            XDriverContentHandler::stockBulk($pdo, $user, $accountId);
+        }
         if ($sub === '/stock/settings') {
             if ($method === 'GET') {
                 XDriverAccountsHandler::getAccount($pdo, $user, $accountId);

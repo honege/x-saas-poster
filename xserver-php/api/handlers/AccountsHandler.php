@@ -342,7 +342,9 @@ final class XDriverAccountsHandler
             "SELECT
                 `isPosted`,
                 COUNT(*) AS cnt,
-                SUM(CASE WHEN `mediaUrls` IS NOT NULL AND TRIM(`mediaUrls`) <> '' THEN 1 ELSE 0 END) AS media_cnt
+                SUM(CASE WHEN `stockType` = 'MEDIA' THEN 1 ELSE 0 END) AS media_cnt,
+                SUM(CASE WHEN `stockType` = 'TEXT_B' THEN 1 ELSE 0 END) AS text_b_cnt,
+                SUM(CASE WHEN `stockType` = 'TEXT_A' OR `stockType` IS NULL OR `stockType` = '' THEN 1 ELSE 0 END) AS text_a_cnt
              FROM `NormalPostStock`
              WHERE `xAccountId` = ?
              GROUP BY `isPosted`"
@@ -351,10 +353,13 @@ final class XDriverAccountsHandler
         $unposted = 0;
         $posted = 0;
         $mediaCount = 0;
+        $textACount = 0;
+        $textBCount = 0;
         foreach ($stockStmt->fetchAll() as $r) {
             $cnt = (int)$r['cnt'];
-            $mCnt = (int)($r['media_cnt'] ?? 0);
-            $mediaCount += $mCnt;
+            $mediaCount += (int)($r['media_cnt'] ?? 0);
+            $textACount += (int)($r['text_a_cnt'] ?? 0);
+            $textBCount += (int)($r['text_b_cnt'] ?? 0);
             if ((int)$r['isPosted'] === 0) {
                 $unposted = $cnt;
             } else {
@@ -362,7 +367,7 @@ final class XDriverAccountsHandler
             }
         }
         $totalStock = $unposted + $posted;
-        $textCount = max(0, $totalStock - $mediaCount);
+        $textCount = $textACount + $textBCount;
 
         $allStockStmt = $pdo->prepare(
             'SELECT COUNT(*) FROM `NormalPostStock` s
@@ -421,6 +426,8 @@ final class XDriverAccountsHandler
                 'postedStockCount' => $posted,
                 'totalStockCount' => $totalStock,
                 'textStockCount' => $textCount,
+                'textAStockCount' => $textACount,
+                'textBStockCount' => $textBCount,
                 'mediaStockCount' => $mediaCount,
                 'allAccountsTotalStockCount' => $allAccountsTotalStock,
                 'nextJob' => $nextJob ? [

@@ -192,9 +192,11 @@ model NormalPostStock {
   replyContent   String?  @db.Text
   replyMediaUrls String?  @db.Text
   isPosted       Boolean  @default(false)
+  stockType      String   @default("TEXT_A") @db.VarChar(16)
   createdAt      DateTime @default(now()) @db.DateTime(3)
 
   @@index([xAccountId, isPosted, createdAt])
+  @@index([xAccountId, stockType, isPosted, createdAt])
 }
 
 model CommentStock {

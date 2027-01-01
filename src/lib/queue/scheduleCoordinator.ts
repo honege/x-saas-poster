@@ -197,7 +197,8 @@ export async function coordinateDailySchedule(
             xAccountId,
             scheduledAt: finalScheduledUtc,
             category: slot.postType === "BUZZ_POST" ? "BUZZ" : "NORMAL",
-            order: normalPostOrder,
+            stockType: slot.stockType,
+            order: slot.order || normalPostOrder,
             customIdempotencyKey: slotIdempotencyKey,
           },
           prisma

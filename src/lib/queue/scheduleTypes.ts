@@ -8,11 +8,16 @@ export const VALID_SCHEDULE_POST_TYPES = [
 
 export type ScheduleSlotPostType = (typeof VALID_SCHEDULE_POST_TYPES)[number];
 
+export const VALID_STOCK_TYPES = ["TEXT_A", "TEXT_B", "MEDIA"] as const;
+export type StockTypeValue = (typeof VALID_STOCK_TYPES)[number];
+
 export interface ScheduleSlot {
   id: string;
   time: string; // "HH:MM" in JST, e.g. "08:00", "12:00"
   postType: ScheduleSlotPostType;
   isEnabled: boolean;
+  stockType?: StockTypeValue | "ALL"; // Optional line selector: TEXT_A | TEXT_B | MEDIA | ALL
+  order?: "SEQUENTIAL" | "RANDOM"; // Optional per-slot order override
   commentTemplate?: string;
   fluctuationMinutes?: number; // Optional fluctuation jitter in minutes (+/-)
 }
@@ -125,12 +130,29 @@ export function normalizeScheduleSlot(raw: any, index: number = 0): ScheduleSlot
       ? Math.max(0, Math.round(raw.fluctuation))
       : undefined;
 
+  const rawStockType = typeof raw.stockType === "string" ? raw.stockType.trim().toUpperCase() : "";
+  const stockType: ScheduleSlot["stockType"] =
+    rawStockType === "TEXT_A" || rawStockType === "TEXT_B" || rawStockType === "MEDIA" || rawStockType === "ALL"
+      ? rawStockType
+      : undefined;
+
+  const rawOrder = typeof raw.order === "string" ? raw.order.trim().toUpperCase() : "";
+  const order: ScheduleSlot["order"] =
+    rawOrder === "SEQUENTIAL" || rawOrder === "RANDOM" ? rawOrder : undefined;
+
   const slot: ScheduleSlot = {
     id,
     time,
     postType,
     isEnabled,
   };
+
+  if (stockType !== undefined) {
+    slot.stockType = stockType;
+  }
+  if (order !== undefined) {
+    slot.order = order;
+  }
 
   if (commentTemplate !== undefined) {
     slot.commentTemplate = commentTemplate;
