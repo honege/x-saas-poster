@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 import { CsvImportModal } from "@/components/stock/CsvImportModal";
 import { MediaAttachmentEditor } from "@/components/stock/MediaAttachmentEditor";
 import { PostImportModal } from "@/components/stock/PostImportModal";
@@ -701,13 +702,13 @@ export default function StockClientPage({
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      @{acc.handle.replace(/^@/, "")} {acc.id === activeAccountId ? "（選択中）" : ""}
+                      {formatAccountLabel(acc)} {acc.id === activeAccountId ? "（選択中）" : ""}
                     </option>
                   ))}
                 </select>
               ) : (
                 <span style={{ fontSize: "1.1rem", fontWeight: "bold", color: "#fff" }}>
-                  {currentAccount?.handle ? `@${currentAccount.handle.replace(/^@/, "")}` : "アカウント"}
+                  {currentAccount ? formatAccountLabel(currentAccount) : "アカウント"}
                 </span>
               )}
             </div>

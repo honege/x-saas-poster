@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAccount } from '@/components/AccountContext';
+import { formatAccountLabel } from '@/lib/accountLabel';
 import {
   RefreshCw,
   ExternalLink,
@@ -47,6 +48,7 @@ interface TimelineClientPageProps {
     id: string;
     handle: string;
     name?: string | null;
+    displayName?: string | null;
     normalPostEnabled?: boolean;
     [key: string]: any;
   };
@@ -87,7 +89,18 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
   const [hasMore, setHasMore] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
 
-  const cleanHandle = (account.handle || '').replace(/^@/, '');
+  const currentAccount = accounts.find((a) => a.id === account.id) || account;
+  const cleanHandle = (currentAccount.handle || account.handle || '').replace(/^@/, '');
+  const rawDisplayName =
+    typeof currentAccount.displayName === 'string'
+      ? currentAccount.displayName.trim()
+      : typeof (account as any).name === 'string'
+        ? String((account as any).name).trim()
+        : '';
+  const hasDistinctDisplayName =
+    rawDisplayName !== '' &&
+    rawDisplayName.replace(/^@/, '').toLowerCase() !== cleanHandle.toLowerCase();
+  const displayInitial = (hasDistinctDisplayName ? rawDisplayName : cleanHandle).charAt(0).toUpperCase() || 'X';
 
   const formatJst = (dateStr?: string | null) => {
     if (!dateStr) return '';
@@ -228,12 +241,12 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
                     fontWeight: 'bold',
                     outline: 'none',
                     cursor: 'pointer',
-                    maxWidth: '180px',
+                    maxWidth: '240px',
                   }}
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id} style={{ backgroundColor: '#0f172a', color: '#fff' }}>
-                      @{acc.handle.replace(/^@/, '')}
+                      {formatAccountLabel(acc)}
                     </option>
                   ))}
                 </select>
@@ -248,7 +261,7 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
                     color: '#60a5fa',
                   }}
                 >
-                  @{cleanHandle}
+                  {formatAccountLabel(currentAccount)}
                 </span>
               )}
             </div>
@@ -486,11 +499,22 @@ export default function TimelineClientPage({ account }: TimelineClientPageProps)
                         flexShrink: 0,
                       }}
                     >
-                      {cleanHandle.charAt(0).toUpperCase()}
+                      {displayInitial}
                     </div>
-                    <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.84rem', lineHeight: 1.2 }}>
-                      @{cleanHandle}
-                    </span>
+                    {hasDistinctDisplayName ? (
+                      <>
+                        <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.84rem', lineHeight: 1.2 }}>
+                          {rawDisplayName}
+                        </span>
+                        <span style={{ color: '#94a3b8', fontSize: '0.76rem', lineHeight: 1.2 }}>
+                          @{cleanHandle}
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.84rem', lineHeight: 1.2 }}>
+                        @{cleanHandle}
+                      </span>
+                    )}
                     <span style={{ color: '#94a3b8', fontSize: '12px', lineHeight: 1.2 }}>
                       {formatJst(item.postedAt)}
                     </span>

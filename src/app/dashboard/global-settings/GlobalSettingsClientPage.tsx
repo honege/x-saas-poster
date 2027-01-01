@@ -3,6 +3,8 @@
 import { useState, useRef } from "react";
 import Link from "next/link";
 import { KeyRound, SlidersHorizontal, Users } from "lucide-react";
+import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 export type GlobalAccountItem = {
   id: string;
@@ -38,6 +40,13 @@ export default function GlobalSettingsClientPage({
   initialHasGlobalTwitterApiIoKey,
   initialAccounts,
 }: GlobalSettingsClientPageProps) {
+  const { accounts: contextAccounts } = useAccount();
+  const formatGlobalAcc = (acc: { id?: string; accountId?: string; handle: string }) => {
+    const targetId = acc.id || acc.accountId;
+    const ctxAcc = targetId ? contextAccounts.find((a) => a.id === targetId) : undefined;
+    return formatAccountLabel({ handle: acc.handle, displayName: ctxAcc?.displayName ?? null });
+  };
+
   // === Block 1: Global API Keys ===
   const [hasGlobalTwitterApisKey, setHasGlobalTwitterApisKey] = useState(
     initialHasGlobalTwitterApisKey
@@ -925,7 +934,7 @@ export default function GlobalSettingsClientPage({
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                         <span style={{ fontWeight: "bold", color: "#f8fafc", fontSize: "0.95rem" }}>
-                          {acc.handle}
+                          {formatGlobalAcc(acc)}
                         </span>
                         <span
                           style={{
@@ -1058,7 +1067,7 @@ export default function GlobalSettingsClientPage({
                   .filter((r) => !r.success)
                   .map((r) => (
                     <li key={r.accountId}>
-                      {r.handle}: {r.error || "更新失敗"}
+                      {formatGlobalAcc(r)}: {r.error || "更新失敗"}
                     </li>
                   ))}
               </ul>
@@ -1113,7 +1122,7 @@ export default function GlobalSettingsClientPage({
                   lineHeight: "1.6",
                 }}
               >
-                {selectedAccountsList.map((a) => a.handle).join("、")}
+                {selectedAccountsList.map((a) => formatGlobalAcc(a)).join("、")}
               </div>
             </div>
 

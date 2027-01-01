@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import LogsClientPage from "./LogsClientPage";
 import { useRuntimeAccountId } from "@/lib/clientRouteParam";
+import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 export default function LogsPageShell({ paramId }: { paramId: string }) {
   const router = useRouter();
+  const { accounts: contextAccounts } = useAccount();
   const accountId = useRuntimeAccountId(paramId);
   const [account, setAccount] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -80,7 +83,7 @@ export default function LogsPageShell({ paramId }: { paramId: string }) {
         <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
           システム詳細ログ{" "}
           <span style={{ fontSize: "1rem", color: "var(--text-muted)", fontWeight: "normal" }}>
-            - {account.handle}
+            - {formatAccountLabel(contextAccounts.find((a) => a.id === account.id) || account)}
           </span>
         </h1>
       </div>

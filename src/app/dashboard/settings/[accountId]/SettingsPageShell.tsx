@@ -6,9 +6,12 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Settings } from "lucide-react";
 import SettingsClientPage from "./SettingsClientPage";
 import { useRuntimeAccountId } from "@/lib/clientRouteParam";
+import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 export default function SettingsPageShell({ paramAccountId }: { paramAccountId: string }) {
   const router = useRouter();
+  const { accounts: contextAccounts } = useAccount();
   const accountId = useRuntimeAccountId(paramAccountId);
   const [account, setAccount] = useState<any>(null);
   const [stockSummary, setStockSummary] = useState<{ unposted: number; total: number }>({
@@ -86,7 +89,7 @@ export default function SettingsPageShell({ paramAccountId }: { paramAccountId: 
           <Settings size={18} color="#60a5fa" />
           アカウント設定
           <span style={{ fontSize: "0.9rem", color: "var(--text-muted)", fontWeight: 500 }}>
-            {account.handle ? `@${String(account.handle).replace(/^@/, "")}` : ""}
+            {formatAccountLabel(contextAccounts.find((a) => a.id === account.id) || account)}
           </span>
         </h1>
         <Link

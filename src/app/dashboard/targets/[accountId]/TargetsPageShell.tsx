@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import TargetClientPage from "./TargetClientPage";
 import { useRuntimeAccountId } from "@/lib/clientRouteParam";
+import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 export default function TargetsPageShell({ paramAccountId }: { paramAccountId: string }) {
   const router = useRouter();
+  const { accounts: contextAccounts } = useAccount();
   const accountId = useRuntimeAccountId(paramAccountId);
   const [account, setAccount] = useState<any>(null);
   const [targets, setTargets] = useState<any[]>([]);
@@ -67,8 +70,10 @@ export default function TargetsPageShell({ paramAccountId }: { paramAccountId: s
           ← 戻る
         </Link>
         <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
-          ターゲット設定（追撃自動リプ）{" "}
-          <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>- {account.handle}</span>
+          ライバル観察（追撃自動リプ）{" "}
+          <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>
+            - {formatAccountLabel(contextAccounts.find((a) => a.id === account.id) || account)}
+          </span>
         </h1>
       </div>
       <TargetClientPage account={account} initialTargets={targets} />

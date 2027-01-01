@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QueueClientPage from "./QueueClientPage";
 import { useRuntimeAccountId } from "@/lib/clientRouteParam";
+import { useAccount } from "@/components/AccountContext";
+import { formatAccountLabel } from "@/lib/accountLabel";
 
 export default function QueuePageShell({ paramId }: { paramId: string }) {
   const router = useRouter();
+  const { accounts: contextAccounts } = useAccount();
   const accountId = useRuntimeAccountId(paramId);
   const [account, setAccount] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
@@ -75,7 +78,7 @@ export default function QueuePageShell({ paramId }: { paramId: string }) {
           <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
             ジョブキュー & 運行管理{" "}
             <span style={{ fontSize: "1rem", color: "var(--text-muted)", fontWeight: "normal" }}>
-              - {account.handle}
+              - {formatAccountLabel(contextAccounts.find((a) => a.id === account.id) || account)}
             </span>
           </h1>
         </div>
