@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import ScheduleSettingsPanel from "./ScheduleSettingsPanel";
 import TwitterApisKowaiTestPanel from "./TwitterApisKowaiTestPanel";
 import { useAccount } from "@/components/AccountContext";
 
@@ -245,20 +244,12 @@ export default function SettingsClientPage({
             : hasSavedTwitterApiIoKey
             ? "configured"
             : undefined,
-          // Preserved fields to protect existing DB values
+          // Active reply/buzz settings only (hidden displayName & legacy quote/interval fields omitted to preserve DB values)
           autoReplyEnabled,
-          displayName: displayName.trim(),
           replyTemplate,
           replyThreshold,
           selfReplyMode,
           replyMediaUrl,
-          postIntervalMin,
-          postIntervalMax,
-          postStartHour,
-          postEndHour,
-          proxyUrl,
-          qrtCommentMode,
-          qrtPostOrder,
         }),
       });
 
@@ -383,8 +374,7 @@ export default function SettingsClientPage({
         </p>
       </div>
 
-      {/* 2. 【主要機能】統合スケジュール管理パネル (24時間グリッド・JST基準・自動投稿ON/OFF・揺らぎ) */}
-      <ScheduleSettingsPanel accountId={accountId} />
+      {/* 2. スケジュール・自動投稿設定は「アカウント＆ストック管理」画面へ集約済み（Phase SETTINGS-03） */}
 
       {/* 3. アカウント基本稼働・安全性設定フォーム */}
       <div className="glass-panel" style={{ marginBottom: "24px" }}>
@@ -400,29 +390,7 @@ export default function SettingsClientPage({
             )}
           </div>
 
-          {/* アカウント表示名（管理用・任意） */}
-          <div style={{ background: "rgba(0,0,0,0.2)", padding: "12px 14px", borderRadius: "8px" }}>
-            <label style={{ display: "block", marginBottom: "6px", fontSize: "0.85rem", fontWeight: "bold", color: "#e2e8f0" }}>
-              表示名（管理用・任意）
-            </label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              maxLength={100}
-              placeholder="例：コスメ垢、美容まとめ（未入力時は@ユーザー名を表示）"
-              style={{
-                width: "100%",
-                padding: "9px 12px",
-                borderRadius: "8px",
-                background: "rgba(0,0,0,0.35)",
-                border: "1px solid rgba(255,255,255,0.14)",
-                color: "#f8fafc",
-                fontSize: "0.88rem",
-                outline: "none",
-              }}
-            />
-          </div>
+          {/* 表示名は「アカウント＆ストック管理」の自動保存欄へ集約済み（Phase SETTINGS-03） */}
 
           {/* アカウント稼働状態 */}
           <div style={{ background: "rgba(0,0,0,0.2)", padding: "16px", borderRadius: "8px" }}>
@@ -990,7 +958,7 @@ export default function SettingsClientPage({
           <div style={{ background: "rgba(0,0,0,0.2)", padding: "16px", borderRadius: "8px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
               <label style={{ fontSize: "0.9rem", color: "#e2e8f0", margin: 0 }}>
-                LINEユーザーID（バズ発生時の通知受信用）
+                LINE通知設定（通知先ユーザーID）
               </label>
               <span
                 style={{
@@ -1023,7 +991,7 @@ export default function SettingsClientPage({
           {/* 4. 【オプション】追撃自己リプライ設定（アフィリエイト連携） - 折りたたみ */}
           <details style={{ background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "14px" }}>
             <summary style={{ cursor: "pointer", fontWeight: "bold", color: "#60a5fa", fontSize: "0.95rem" }}>
-              🎯 【オプション】バズ時の自己リプライ設定（アフィリエイト連携）
+              🎯 自動追撃リプライ・バズ通知設定
             </summary>
             <div style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "14px" }}>
               <p style={{ fontSize: "0.8rem", color: "#94a3b8", lineHeight: "1.5", margin: 0 }}>
@@ -1081,58 +1049,7 @@ export default function SettingsClientPage({
             </div>
           </details>
 
-          {/* 5. 【保留中】旧ランダム間隔・自動引用設定（非アクティブ） - 折りたたみ */}
-          <details style={{ background: "rgba(0,0,0,0.15)", border: "1px dashed rgba(255,255,255,0.1)", borderRadius: "8px", padding: "14px" }}>
-            <summary style={{ cursor: "pointer", color: "#94a3b8", fontSize: "0.9rem" }}>
-              ⏸️ 【保留中】旧ランダム間隔・自動引用設定（現在は無効・データ保全中）
-            </summary>
-            <div style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "12px" }}>
-              <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid rgba(245, 158, 11, 0.3)", padding: "10px 14px", borderRadius: "6px", color: "#fcd34d", fontSize: "0.8rem", lineHeight: "1.4" }}>
-                ※日次自動投稿は上記の「24時間グリッド」に完全一本化されています。<br />
-                ※他アカウントからの自動引用（QRT）機能はX API Enterprise仕様により現在保留中です。既存のDB設定値は安全に保持されています。
-              </div>
-
-              <div>
-                <label style={{ display: "block", marginBottom: "4px", fontSize: "0.85rem", color: "#94a3b8" }}>旧投稿間隔（分）</label>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <input
-                    type="number"
-                    value={postIntervalMin}
-                    onChange={(e) => setPostIntervalMin(e.target.value)}
-                    style={{ width: "100px", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.05)", color: "#94a3b8", border: "none" }}
-                  />
-                  <span>〜</span>
-                  <input
-                    type="number"
-                    value={postIntervalMax}
-                    onChange={(e) => setPostIntervalMax(e.target.value)}
-                    style={{ width: "100px", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.05)", color: "#94a3b8", border: "none" }}
-                  />
-                  <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>分</span>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", marginBottom: "4px", fontSize: "0.85rem", color: "#94a3b8" }}>旧稼働時間帯（JST）</label>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <input
-                    type="number"
-                    value={postStartHour}
-                    onChange={(e) => setPostStartHour(e.target.value)}
-                    style={{ width: "80px", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.05)", color: "#94a3b8", border: "none" }}
-                  />
-                  <span>:00 〜</span>
-                  <input
-                    type="number"
-                    value={postEndHour}
-                    onChange={(e) => setPostEndHour(e.target.value)}
-                    style={{ width: "80px", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.05)", color: "#94a3b8", border: "none" }}
-                  />
-                  <span>:00</span>
-                </div>
-              </div>
-            </div>
-          </details>
+          {/* 5. 旧ランダム間隔・自動引用設定は非表示化（DB値・内部コードは保持） */}
 
           <button
             type="submit"

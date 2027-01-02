@@ -31,8 +31,8 @@ const PROVIDER_LABELS: Record<"OFFICIAL" | "TWITTER_APIS" | "TWITTERAPI_IO", str
 };
 
 const ORDER_LABELS: Record<"SEQUENTIAL" | "RANDOM", string> = {
-  SEQUENTIAL: "古い順に消化 (SEQUENTIAL)",
-  RANDOM: "ランダムに選定 (RANDOM)",
+  SEQUENTIAL: "古い順",
+  RANDOM: "ランダム",
 };
 
 export default function GlobalSettingsClientPage({

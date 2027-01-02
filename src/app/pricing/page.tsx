@@ -45,7 +45,6 @@ const PLANS: PlanDef[] = [
     features: [
       { label: "連携アカウント", value: "1個", available: true },
       { label: "ストック上限", value: "10個", available: true },
-      { label: "AIリライト生成", value: "利用不可", available: false, note: "準備中" },
     ],
   },
   {
@@ -60,7 +59,6 @@ const PLANS: PlanDef[] = [
     features: [
       { label: "連携アカウント", value: "3個", available: true },
       { label: "ストック上限", value: "100個", available: true },
-      { label: "AIリライト生成", value: "100回 / 月", available: true, note: "準備中" },
     ],
   },
   {
@@ -75,7 +73,6 @@ const PLANS: PlanDef[] = [
     features: [
       { label: "連携アカウント", value: "10個", available: true },
       { label: "ストック上限", value: "500個", available: true },
-      { label: "AIリライト生成", value: "500回 / 月", available: true, note: "準備中" },
     ],
   },
   {
@@ -90,7 +87,6 @@ const PLANS: PlanDef[] = [
     features: [
       { label: "連携アカウント", value: "20個", available: true },
       { label: "ストック上限", value: "700個", available: true },
-      { label: "AIリライト生成", value: "700回 / 月", available: true, note: "準備中" },
     ],
   },
   {
@@ -105,7 +101,6 @@ const PLANS: PlanDef[] = [
     features: [
       { label: "連携アカウント", value: "30個", available: true },
       { label: "ストック上限", value: "1000個", available: true },
-      { label: "AIリライト生成", value: "1000回 / 月", available: true, note: "準備中" },
     ],
   },
 ];
@@ -380,10 +375,6 @@ export default function PricingPage() {
           );
         })}
       </div>
-
-      <p style={{ margin: "10px 2px 0", fontSize: "0.72rem", color: "#94a3b8", lineHeight: 1.5 }}>
-        ※ 「準備中」と記載のある機能は現在開発・調整中のため利用できません（契約条件・上限値自体は変更ありません）。
-      </p>
     </main>
   );
 }
