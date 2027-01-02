@@ -232,7 +232,7 @@ export default function SettingsClientPage({
         body: JSON.stringify({
           isActive,
           dailyApiLimit,
-          lineNotifyToken,
+          // lineNotifyToken & reply/buzz settings moved to ダッシュボード（アカウント＆ストック管理）
           postingApiProvider,
           twitterApisApiKey: trimmedTwitterApisKey
             ? trimmedTwitterApisKey
@@ -244,12 +244,7 @@ export default function SettingsClientPage({
             : hasSavedTwitterApiIoKey
             ? "configured"
             : undefined,
-          // Active reply/buzz settings only (hidden displayName & legacy quote/interval fields omitted to preserve DB values)
-          autoReplyEnabled,
-          replyTemplate,
-          replyThreshold,
-          selfReplyMode,
-          replyMediaUrl,
+          // Moved fields omitted to prevent accidental overwrite of dashboard-saved values
         }),
       });
 
@@ -954,100 +949,7 @@ export default function SettingsClientPage({
             </div>
           </details>
 
-          {/* LINE連携（バズ通知用） */}
-          <div style={{ background: "rgba(0,0,0,0.2)", padding: "16px", borderRadius: "8px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
-              <label style={{ fontSize: "0.9rem", color: "#e2e8f0", margin: 0 }}>
-                LINE通知設定（通知先ユーザーID）
-              </label>
-              <span
-                style={{
-                  fontSize: "0.72rem",
-                  fontWeight: 700,
-                  padding: "2px 8px",
-                  borderRadius: "9999px",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  background: hasLineNotifyToken ? "rgba(16, 185, 129, 0.16)" : "rgba(148, 163, 184, 0.16)",
-                  color: hasLineNotifyToken ? "#34d399" : "#94a3b8",
-                  border: `1px solid ${hasLineNotifyToken ? "rgba(16, 185, 129, 0.35)" : "rgba(148, 163, 184, 0.3)"}`,
-                }}
-              >
-                {hasLineNotifyToken ? "登録済み" : "未設定"}
-              </span>
-            </div>
-            <input
-              type="text"
-              value={lineNotifyToken}
-              onChange={(e) => setLineNotifyToken(e.target.value)}
-              placeholder={hasLineNotifyToken ? "変更する場合のみ新しいIDを入力（空欄で既存値保持）" : "U123456789abcdef... (未設定時は空欄)"}
-              style={{ width: "100%", padding: "10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none" }}
-            />
-            <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "6px", margin: 0 }}>
-              公式LINE Bot連携用IDです。登録すると投稿の反響通知を受信できます（任意）。
-            </p>
-          </div>
-
-          {/* 4. 【オプション】追撃自己リプライ設定（アフィリエイト連携） - 折りたたみ */}
-          <details style={{ background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "14px" }}>
-            <summary style={{ cursor: "pointer", fontWeight: "bold", color: "#60a5fa", fontSize: "0.95rem" }}>
-              🎯 自動追撃リプライ・バズ通知設定
-            </summary>
-            <div style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "14px" }}>
-              <p style={{ fontSize: "0.8rem", color: "#94a3b8", lineHeight: "1.5", margin: 0 }}>
-                ※CSV取り込みによる通常のツリー返信（スレッド投稿）とは異なり、自分の通常投稿がいいね数を獲得してバズった際に、自動で追加リプライ（アフィリエイトリンク等）をぶら下げる収益化オプションです。
-              </p>
-
-              <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={autoReplyEnabled}
-                  onChange={(e) => setAutoReplyEnabled(e.target.checked)}
-                  style={{ width: "18px", height: "18px", accentColor: "#3b82f6" }}
-                />
-                <span>自動自己リプライ機能を有効にする</span>
-              </label>
-
-              {autoReplyEnabled && (
-                <>
-                  <div>
-                    <label style={{ display: "block", marginBottom: "6px", fontSize: "0.85rem" }}>発動基準 (いいね数)</label>
-                    <input
-                      type="number"
-                      value={replyThreshold}
-                      onChange={(e) => setReplyThreshold(e.target.value)}
-                      min="1"
-                      style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none" }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: "block", marginBottom: "6px", fontSize: "0.85rem" }}>発動アクション</label>
-                    <select
-                      value={selfReplyMode}
-                      onChange={(e) => setSelfReplyMode(e.target.value)}
-                      style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none" }}
-                    >
-                      <option value="NOTIFY_ONLY" style={{ background: "#222" }}>LINE通知のみ送信（手動でリプする）</option>
-                      <option value="AUTO_POST" style={{ background: "#222" }}>自動で自己リプライを投稿する（自動アフィリ）</option>
-                      <option value="BOTH" style={{ background: "#222" }}>LINE通知 ＆ 自動で自己リプライの両方</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={{ display: "block", marginBottom: "6px", fontSize: "0.85rem" }}>自己リプライ本文</label>
-                    <textarea
-                      value={replyTemplate}
-                      onChange={(e) => setReplyTemplate(e.target.value)}
-                      placeholder={"詳細はこちら👇\nhttps://example.com/affiliate"}
-                      rows={3}
-                      style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none", resize: "vertical" }}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-          </details>
+          {/* 自動自己リプ設定・LINE通知設定は「アカウント＆ストック管理」画面へ移動済み（Phase SETTINGS-03-1） */}
 
           {/* 5. 旧ランダム間隔・自動引用設定は非表示化（DB値・内部コードは保持） */}
 

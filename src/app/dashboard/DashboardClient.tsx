@@ -16,6 +16,7 @@ import { useAccount, XAccountSummary } from "@/components/AccountContext";
 import { AccountSwitcherBar } from "@/components/AccountSwitcherBar";
 import { DashboardStockAccordion } from "@/components/stock/DashboardStockAccordion";
 import { DashboardAutoPostSection } from "@/components/settings/DashboardAutoPostSection";
+import { DashboardReplyAndLineSections } from "@/components/settings/DashboardReplyAndLineSections";
 import { formatAccountShortLabel } from "@/lib/accountLabel";
 
 export type AccountStats = {
@@ -888,6 +889,15 @@ export default function DashboardClient({
           togglingPost={togglingPost}
           toggleFeedback={toggleFeedback}
           onToggleAutoPost={handleToggleAutoPost}
+          onSaved={() => {
+            delete summaryCache.current[activeAccount.id];
+            fetchSummary(activeAccount.id);
+          }}
+        />
+
+        {/* 3. 自動自己リプ設定 / 4. LINE通知設定（折りたたみ・展開時のみ読込） */}
+        <DashboardReplyAndLineSections
+          accountId={activeAccount.id}
           onSaved={() => {
             delete summaryCache.current[activeAccount.id];
             fetchSummary(activeAccount.id);
