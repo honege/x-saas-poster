@@ -24,6 +24,17 @@ export function isLineDispatchEnabled(): boolean {
 }
 
 /**
+ * Buzz Monitor / LINE Notification / Auto Chase-Reply Guard (Phase SETTINGS-06).
+ * Fail-closed: strictly FALSE unless BUZZ_MONITOR_ENABLED === "true".
+ * Independent of CSV-attached self-replies (Part 1 of autoReplyService.ts).
+ */
+export function isBuzzMonitorEnabled(): boolean {
+  const val = process.env.BUZZ_MONITOR_ENABLED;
+  if (!val) return false;
+  return val.trim().toLowerCase() === "true";
+}
+
+/**
  * Scoped Single Test Post Dispatch Switch (Write).
  *
  * Requirements:

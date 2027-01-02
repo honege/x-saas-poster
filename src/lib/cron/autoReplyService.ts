@@ -5,7 +5,7 @@ import { sendLineNotify } from '@/lib/line';
 import { postSelfReply } from '@/lib/twitter';
 import { deleteSupabaseMedia } from '@/lib/supabase';
 import { decryptSecret } from '@/lib/crypto';
-import { isXDispatchEnabled } from '@/lib/safetySwitch';
+import { isXDispatchEnabled, isBuzzMonitorEnabled } from '@/lib/safetySwitch';
 
 export interface AutoReplyCycleResult {
   success: boolean;
@@ -33,8 +33,13 @@ export async function runAutoReplyCycle(
     };
   }
 
+  // Phase SETTINGS-06: Dedicated fail-closed guard for Part 2 (Buzz Monitor / LINE Notify / Auto Chase-Reply).
+  // When false or unset, Part 2 DB queries and ALL X API read/write calls for buzz monitoring are skipped,
+  // while Part 1 (CSV-attached self-replies) continues to execute normally.
+  const buzzMonitorEnabled = isBuzzMonitorEnabled();
+
   // Phase 3 O(1) Optimization:
-  // Query pending CSV self-replies AND buzz-enabled account IDs FIRST via composite indexes.
+  // Query pending CSV self-replies AND (only when BUZZ_MONITOR_ENABLED=true) buzz-enabled account IDs FIRST.
   // When neither exists (idle state), exit immediately with ZERO XAccount credential reads/decrypts!
   const [allPendingReplies, buzzEnabledAccountIds] = await Promise.all([
     prisma.postLog.findMany({
@@ -55,13 +60,15 @@ export async function runAutoReplyCycle(
       orderBy: { createdAt: 'asc' },
       take: 50,
     }),
-    prisma.xAccount.findMany({
-      where: {
-        isActive: true,
-        autoReplyEnabled: true,
-      },
-      select: { id: true },
-    }),
+    buzzMonitorEnabled
+      ? prisma.xAccount.findMany({
+          where: {
+            isActive: true,
+            autoReplyEnabled: true,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([] as Array<{ id: string }>),
   ]);
 
   const targetAccountIdSet = new Set<string>([
@@ -120,7 +127,7 @@ export async function runAutoReplyCycle(
       (log) => log.createdAt.getTime() < cutoffMs
     );
 
-    if (pendingReplies.length === 0 && !account.autoReplyEnabled) {
+    if (pendingReplies.length === 0 && (!buzzMonitorEnabled || !account.autoReplyEnabled)) {
       continue;
     }
 
@@ -195,8 +202,8 @@ export async function runAutoReplyCycle(
         console.error(`Error processing CSV delay replies for ${account.handle}:`, replyErr);
       }
 
-      // PART 2: BUZZ DETECTION & NOTIFICATION / AUTO REPLY
-      if (account.autoReplyEnabled) {
+      // PART 2: BUZZ DETECTION & NOTIFICATION / AUTO REPLY (Sealed unless BUZZ_MONITOR_ENABLED === "true")
+      if (buzzMonitorEnabled && account.autoReplyEnabled) {
         try {
           const me = await client.v2.me();
           if (me.data) {

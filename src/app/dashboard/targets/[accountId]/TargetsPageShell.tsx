@@ -70,7 +70,7 @@ export default function TargetsPageShell({ paramAccountId }: { paramAccountId: s
           ← 戻る
         </Link>
         <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
-          ライバル観察（追撃自動リプ）{" "}
+          ライバル観察{" "}
           <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>
             - {formatAccountLabel(contextAccounts.find((a) => a.id === account.id) || account)}
           </span>
