@@ -7,9 +7,12 @@ import SystemSettingsClientPage from "./SystemSettingsClientPage";
 interface SystemSettingsPayload {
   hasGlobalTwitterApisKey?: boolean;
   hasGlobalTwitterApiIoKey?: boolean;
+  hasGeminiApiKey?: boolean;
+  aiRewriteLevel?: "mild" | "standard" | "creative";
   globalKeys?: {
     hasGlobalTwitterApisKey: boolean;
     hasGlobalTwitterApiIoKey: boolean;
+    hasGeminiApiKey?: boolean;
   };
 }
 
@@ -34,6 +37,11 @@ export default function SystemSettingsPage() {
       cancelled = true;
     };
   }, []);
+
+  const normalizedLevel =
+    data?.aiRewriteLevel === "mild" || data?.aiRewriteLevel === "creative"
+      ? data.aiRewriteLevel
+      : "standard";
 
   return (
     <main
@@ -82,6 +90,10 @@ export default function SystemSettingsPage() {
           initialHasGlobalTwitterApiIoKey={Boolean(
             data.hasGlobalTwitterApiIoKey ?? data.globalKeys?.hasGlobalTwitterApiIoKey
           )}
+          initialHasGeminiApiKey={Boolean(
+            data.hasGeminiApiKey ?? data.globalKeys?.hasGeminiApiKey
+          )}
+          initialAiRewriteLevel={normalizedLevel}
         />
       )}
     </main>

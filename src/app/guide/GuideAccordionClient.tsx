@@ -235,6 +235,18 @@ export default function GuideAccordionClient() {
       ),
     },
     {
+      id: "step-ai-rewrite",
+      title: "AIリライト機能（Gemini連携）",
+      body: (
+        <ul style={{ margin: 0, paddingLeft: "18px", color: "#cbd5e1", fontSize: "0.86rem", lineHeight: 1.7, display: "flex", flexDirection: "column", gap: "4px" }}>
+          <li>「システム設定」→「Gemini API設定」に、ご自身のGoogle AI Studioで取得したGemini APIキーを登録します（利用料金はGoogleアカウント側で管理されます）。</li>
+          <li>「システム設定」→「AIリライト度合い調整」で弱め・標準・強めを選択できます。</li>
+          <li>「アカウント＆ストック管理」→「AIリライト設定」でアカウントごとにON / OFFを切り替えます（初期状態OFF）。</li>
+          <li>APIキー未登録・制限超過・通信エラー・文字数超過などの場合は、投稿を止めず<strong>原文のまま投稿</strong>します。元ストック本文やURL・ハッシュタグ・PR表記・子リプライは変更されません。</li>
+        </ul>
+      ),
+    },
+    {
       id: "step-targets",
       title: "7. ライバル観察",
       body: (

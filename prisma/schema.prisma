@@ -29,6 +29,9 @@ model User {
   // Global External API Keys (User-scoped, AES-256-GCM enc:v1: encrypted)
   globalTwitterApisApiKey  String?   @db.Text
   globalTwitterApiIoApiKey String?   @db.Text
+  // User-scoped Gemini AI Rewrite settings (Phase SETTINGS-07)
+  geminiApiKey             String?   @db.Text
+  aiRewriteLevel           String    @default("standard") @db.VarChar(32)
   createdAt                DateTime  @default(now()) @db.DateTime(3)
   updatedAt                DateTime  @updatedAt @db.DateTime(3)
 
@@ -115,6 +118,7 @@ model XAccount {
   normalPostOrder       String   @default("SEQUENTIAL") @db.VarChar(64)
   normalPostInterval    Int      @default(60)
   normalPostFluctuation Int      @default(15)
+  autoAiRewriteEnabled  Boolean  @default(false)
   autoCleanupHours      Int      @default(0)
   normalPostReplyDelay  Int      @default(5)
   lineNotifyToken       String?  @db.Text

@@ -14,6 +14,7 @@ export type GlobalAccountItem = {
   postingApiProvider: "OFFICIAL" | "TWITTER_APIS" | "TWITTERAPI_IO";
   normalPostOrder: "SEQUENTIAL" | "RANDOM";
   normalPostFluctuation: number;
+  autoAiRewriteEnabled?: boolean;
   hasIndividualTwitterApisKey: boolean;
   hasIndividualTwitterApiIoKey: boolean;
 };
@@ -86,6 +87,8 @@ export default function GlobalSettingsClientPage({
   const [applyFluctuation, setApplyFluctuation] = useState(false);
   const [bulkFluctuation, setBulkFluctuation] = useState<number>(15);
 
+  const [bulkAiRewriteMode, setBulkAiRewriteMode] = useState<"UNCHANGED" | "ON" | "OFF">("UNCHANGED");
+
   // === Block 3: Target Accounts (ALL unchecked initially) ===
   const [accounts, setAccounts] = useState<GlobalAccountItem[]>(initialAccounts);
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
@@ -110,7 +113,8 @@ export default function GlobalSettingsClientPage({
     (bulkNormalPostMode !== "UNCHANGED" ? 1 : 0) +
     (applyProvider ? 1 : 0) +
     (applyOrder ? 1 : 0) +
-    (applyFluctuation ? 1 : 0);
+    (applyFluctuation ? 1 : 0) +
+    (bulkAiRewriteMode !== "UNCHANGED" ? 1 : 0);
   const hasAnyBulkFieldChecked = changedFieldCount > 0;
   const canOpenBulkConfirm = selectedAccountIds.length > 0 && hasAnyBulkFieldChecked;
 
@@ -240,6 +244,8 @@ export default function GlobalSettingsClientPage({
     if (applyProvider) fields.postingApiProvider = bulkProvider;
     if (applyOrder) fields.normalPostOrder = bulkOrder;
     if (applyFluctuation) fields.normalPostFluctuation = Number(bulkFluctuation);
+    if (bulkAiRewriteMode === "ON") fields.autoAiRewriteEnabled = true;
+    if (bulkAiRewriteMode === "OFF") fields.autoAiRewriteEnabled = false;
 
     isApplyingBulkRef.current = true;
     setIsApplyingBulk(true);
@@ -739,6 +745,58 @@ export default function GlobalSettingsClientPage({
           </p>
         )}
 
+          {/* 5. AIリライト 一括ON／OFF（autoAiRewriteEnabledのみ変更・予約ジョブ不変） */}
+          <div
+            style={{
+              background: "rgba(0,0,0,0.22)",
+              padding: "14px",
+              borderRadius: "8px",
+              border:
+                bulkAiRewriteMode !== "UNCHANGED"
+                  ? "1px solid rgba(59, 130, 246, 0.55)"
+                  : "1px solid rgba(255,255,255,0.08)",
+            }}
+          >
+            <div style={{ fontWeight: "bold", fontSize: "0.92rem", color: "#f8fafc", marginBottom: "10px" }}>
+              AIリライト 一括ON／OFF
+            </div>
+            <div style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.88rem", color: "#e2e8f0" }}>
+                <input
+                  type="radio"
+                  name="bulkAiRewriteMode"
+                  value="UNCHANGED"
+                  checked={bulkAiRewriteMode === "UNCHANGED"}
+                  onChange={() => setBulkAiRewriteMode("UNCHANGED")}
+                  style={{ accentColor: "#94a3b8", width: "16px", height: "16px", cursor: "pointer" }}
+                />
+                <span>変更しない</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.88rem", color: "#93c5fd", fontWeight: bulkAiRewriteMode === "ON" ? "bold" : "normal" }}>
+                <input
+                  type="radio"
+                  name="bulkAiRewriteMode"
+                  value="ON"
+                  checked={bulkAiRewriteMode === "ON"}
+                  onChange={() => setBulkAiRewriteMode("ON")}
+                  style={{ accentColor: "#3b82f6", width: "16px", height: "16px", cursor: "pointer" }}
+                />
+                <span>一括ON</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.88rem", color: "#cbd5e1", fontWeight: bulkAiRewriteMode === "OFF" ? "bold" : "normal" }}>
+                <input
+                  type="radio"
+                  name="bulkAiRewriteMode"
+                  value="OFF"
+                  checked={bulkAiRewriteMode === "OFF"}
+                  onChange={() => setBulkAiRewriteMode("OFF")}
+                  style={{ accentColor: "#64748b", width: "16px", height: "16px", cursor: "pointer" }}
+                />
+                <span>一括OFF</span>
+              </label>
+            </div>
+          </div>
+
         {/* Result Banner */}
         {applyResult && (
           <div
@@ -859,6 +917,14 @@ export default function GlobalSettingsClientPage({
                   lineHeight: "1.7",
                 }}
               >
+                {bulkAiRewriteMode !== "UNCHANGED" && (
+                  <li>
+                    AIリライト 一括ON／OFF:{" "}
+                    <strong style={{ color: bulkAiRewriteMode === "ON" ? "#60a5fa" : "#cbd5e1" }}>
+                      {bulkAiRewriteMode === "ON" ? "一括ON" : "一括OFF"}
+                    </strong>
+                  </li>
+                )}
                 {bulkNormalPostMode !== "UNCHANGED" && (
                   <li>
                     自動投稿 一括ON／OFF:{" "}

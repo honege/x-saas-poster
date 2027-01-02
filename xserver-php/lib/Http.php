@@ -104,11 +104,13 @@ final class XDriverHttp
             'id' => (string)$row['id'],
             'userId' => (string)$row['userId'],
             'handle' => (string)$row['handle'],
+            'displayName' => isset($row['displayName']) && trim((string)$row['displayName']) !== '' ? trim((string)$row['displayName']) : null,
             'isActive' => (bool)($row['isActive'] ?? false),
             'normalPostEnabled' => (bool)($row['normalPostEnabled'] ?? false),
             'normalPostOrder' => (string)($row['normalPostOrder'] ?? 'SEQUENTIAL'),
             'normalPostInterval' => (int)($row['normalPostInterval'] ?? 60),
             'normalPostFluctuation' => (int)($row['normalPostFluctuation'] ?? 15),
+            'autoAiRewriteEnabled' => (bool)($row['autoAiRewriteEnabled'] ?? false),
             'normalPostReplyDelay' => (int)($row['normalPostReplyDelay'] ?? 5),
             'postIntervalMin' => (int)($row['postIntervalMin'] ?? 60),
             'postIntervalMax' => (int)($row['postIntervalMax'] ?? 120),
@@ -145,6 +147,7 @@ final class XDriverHttp
         if ($userGlobal !== null) {
             $out['hasGlobalTwitterApisKey'] = !empty(trim((string)($userGlobal['globalTwitterApisApiKey'] ?? '')));
             $out['hasGlobalTwitterApiIoKey'] = !empty(trim((string)($userGlobal['globalTwitterApiIoApiKey'] ?? '')));
+            $out['hasGeminiApiKey'] = !empty(trim((string)($userGlobal['geminiApiKey'] ?? '')));
         }
 
         return $out;

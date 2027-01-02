@@ -307,7 +307,7 @@ final class XDriverAccountsHandler
         $sets = [];
         $vals = [];
 
-        $boolFields = ['isActive', 'normalPostEnabled', 'autoReplyEnabled'];
+        $boolFields = ['isActive', 'normalPostEnabled', 'autoReplyEnabled', 'autoAiRewriteEnabled'];
         foreach ($boolFields as $f) {
             if (array_key_exists($f, $body)) {
                 $sets[] = "`{$f}` = ?";
@@ -599,8 +599,8 @@ final class XDriverAccountsHandler
 
         if ($method === 'GET') {
             $stmt = $pdo->prepare(
-                'SELECT `id`, `handle`, `isActive`, `normalPostEnabled`, `postingApiProvider`,
-                        `normalPostOrder`, `normalPostFluctuation`, `twitterApisApiKey`, `twitterApiIoApiKey`
+                'SELECT `id`, `handle`, `displayName`, `isActive`, `normalPostEnabled`, `postingApiProvider`,
+                        `normalPostOrder`, `normalPostFluctuation`, `autoAiRewriteEnabled`, `twitterApisApiKey`, `twitterApiIoApiKey`
                  FROM `XAccount` WHERE `userId` = ? ORDER BY `createdAt` ASC'
             );
             $stmt->execute([$userId]);
@@ -608,23 +608,30 @@ final class XDriverAccountsHandler
 
             $hasApis = !empty(trim((string)($user['globalTwitterApisApiKey'] ?? '')));
             $hasApiIo = !empty(trim((string)($user['globalTwitterApiIoApiKey'] ?? '')));
+            $hasGemini = !empty(trim((string)($user['geminiApiKey'] ?? '')));
+            $aiLevel = in_array($user['aiRewriteLevel'] ?? 'standard', ['mild', 'standard', 'creative'], true)
+                ? (string)$user['aiRewriteLevel'] : 'standard';
 
             XDriverHttp::json([
                 'hasGlobalTwitterApisKey' => $hasApis,
-                'hasGlobalTwitterApiIoKey' => $hasApiIo,
+                'hasGlobalTwitterApiIoApiKey' => $hasApiIo,
+                'hasGeminiApiKey' => $hasGemini,
+                'aiRewriteLevel' => $aiLevel,
                 'globalKeys' => [
                     'hasGlobalTwitterApisKey' => $hasApis,
                     'hasGlobalTwitterApiIoKey' => $hasApiIo,
+                    'hasGeminiApiKey' => $hasGemini,
                 ],
                 'accounts' => array_map(static fn($acc) => [
                     'id' => (string)$acc['id'],
                     'handle' => (string)$acc['handle'],
-                'displayName' => isset($acc['displayName']) && trim((string)$acc['displayName']) !== '' ? trim((string)$acc['displayName']) : null,
+                    'displayName' => isset($acc['displayName']) && trim((string)$acc['displayName']) !== '' ? trim((string)$acc['displayName']) : null,
                     'isActive' => (bool)$acc['isActive'],
                     'normalPostEnabled' => (bool)$acc['normalPostEnabled'],
                     'postingApiProvider' => (string)($acc['postingApiProvider'] ?: 'OFFICIAL'),
                     'normalPostOrder' => (string)($acc['normalPostOrder'] ?: 'SEQUENTIAL'),
                     'normalPostFluctuation' => (int)($acc['normalPostFluctuation'] ?? 15),
+                    'autoAiRewriteEnabled' => (bool)($acc['autoAiRewriteEnabled'] ?? false),
                     'hasIndividualTwitterApisKey' => !empty(trim((string)($acc['twitterApisApiKey'] ?? ''))),
                     'hasIndividualTwitterApiIoKey' => !empty(trim((string)($acc['twitterApiIoApiKey'] ?? ''))),
                 ], $rows),
@@ -654,6 +661,18 @@ final class XDriverAccountsHandler
             $sets[] = '`globalTwitterApiIoApiKey` = ?';
             $vals[] = XDriverCrypto::encrypt(trim($body['twitterApiIoApiKey']));
         }
+        if (isset($body['geminiApiKey']) && is_string($body['geminiApiKey']) && trim($body['geminiApiKey']) !== '') {
+            $sets[] = '`geminiApiKey` = ?';
+            $vals[] = XDriverCrypto::encrypt(trim($body['geminiApiKey']));
+        }
+        if (array_key_exists('aiRewriteLevel', $body)) {
+            $lvl = (string)$body['aiRewriteLevel'];
+            if (!in_array($lvl, ['mild', 'standard', 'creative'], true)) {
+                XDriverHttp::json(['success' => false, 'error' => 'aiRewriteLevel の値が不正です。'], 400);
+            }
+            $sets[] = '`aiRewriteLevel` = ?';
+            $vals[] = $lvl;
+        }
         if (!empty($sets)) {
             $sets[] = '`updatedAt` = ?';
             $vals[] = XDriverHttp::nowUtcDb();
@@ -661,15 +680,18 @@ final class XDriverAccountsHandler
             $pdo->prepare('UPDATE `User` SET ' . implode(', ', $sets) . ' WHERE `id` = ?')->execute($vals);
         }
 
-        $uStmt = $pdo->prepare('SELECT `globalTwitterApisApiKey`, `globalTwitterApiIoApiKey` FROM `User` WHERE `id` = ?');
+        $uStmt = $pdo->prepare('SELECT `globalTwitterApisApiKey`, `globalTwitterApiIoApiKey`, `geminiApiKey`, `aiRewriteLevel` FROM `User` WHERE `id` = ?');
         $uStmt->execute([$userId]);
         $u = $uStmt->fetch() ?: [];
 
         XDriverHttp::json([
             'success' => true,
-            'message' => '共通APIキーを保存しました',
+            'message' => '設定を保存しました',
             'hasGlobalTwitterApisKey' => !empty(trim((string)($u['globalTwitterApisApiKey'] ?? ''))),
-            'hasGlobalTwitterApiIoKey' => !empty(trim((string)($u['globalTwitterApiIoApiKey'] ?? ''))),
+            'hasGlobalTwitterApiIoApiKey' => !empty(trim((string)($u['globalTwitterApiIoApiKey'] ?? ''))),
+            'hasGeminiApiKey' => !empty(trim((string)($u['geminiApiKey'] ?? ''))),
+            'aiRewriteLevel' => in_array($u['aiRewriteLevel'] ?? 'standard', ['mild', 'standard', 'creative'], true)
+                ? (string)$u['aiRewriteLevel'] : 'standard',
         ]);
     }
 
@@ -700,7 +722,7 @@ final class XDriverAccountsHandler
             ], 400);
         }
 
-        $allowedFields = ['normalPostEnabled', 'postingApiProvider', 'normalPostOrder', 'normalPostFluctuation'];
+        $allowedFields = ['normalPostEnabled', 'postingApiProvider', 'normalPostOrder', 'normalPostFluctuation', 'autoAiRewriteEnabled'];
         $resolved = [];
 
         // 1. Parse standard `fields` object
@@ -768,6 +790,13 @@ final class XDriverAccountsHandler
             }
             $sets[] = '`normalPostEnabled` = ?';
             $vals[] = $resolved['normalPostEnabled'] ? 1 : 0;
+        }
+        if (array_key_exists('autoAiRewriteEnabled', $resolved)) {
+            if (!is_bool($resolved['autoAiRewriteEnabled'])) {
+                XDriverHttp::json(['success' => false, 'error' => 'autoAiRewriteEnabled は true/false で指定してください。'], 400);
+            }
+            $sets[] = '`autoAiRewriteEnabled` = ?';
+            $vals[] = $resolved['autoAiRewriteEnabled'] ? 1 : 0;
         }
         if (array_key_exists('postingApiProvider', $resolved)) {
             $prov = (string)$resolved['postingApiProvider'];

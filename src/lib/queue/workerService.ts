@@ -28,6 +28,7 @@ import { resolveExternalApiKey } from "../apiProviders/keyResolver";
 import { getPosterAdapter } from "../apiProviders/adapters";
 import { executeOfficialMediaPostV2 } from "./officialMediaPostHelper";
 import { isValidNumericXId } from "../xMediaUploadV2";
+import { rewritePostTextWithGemini, getGeminiRewriteModel } from "../ai/geminiRewriteService";
 
 export const DEFAULT_WORKER_TIME_LIMIT_MS = 45000;
 export const MIN_JOB_EXECUTION_BUFFER_MS = 5000;
@@ -79,6 +80,8 @@ export interface WorkerRunOptions {
   xV2SleepImpl?: (ms: number) => Promise<void>;
   mediaEnv?: Record<string, string | undefined>;
   useRealV2MediaFlowForTest?: boolean;
+  // Isolated test-only hook for Phase SETTINGS-07 AI rewrite verification
+  aiRewriteFetchMock?: typeof fetch;
 }
 
 export interface WorkerRunResult {
@@ -358,6 +361,8 @@ export async function runJobWorkerCycle(
             select: {
               globalTwitterApisApiKey: true,
               globalTwitterApiIoApiKey: true,
+              geminiApiKey: true,
+              aiRewriteLevel: true,
             },
           },
         },
@@ -450,6 +455,8 @@ export async function runJobWorkerCycle(
               select: {
                 globalTwitterApisApiKey: true,
                 globalTwitterApiIoApiKey: true,
+                geminiApiKey: true,
+                aiRewriteLevel: true,
               },
             },
           },
@@ -1070,6 +1077,101 @@ export async function runJobWorkerCycle(
           where: { id: job.id },
           data: { payload: payload as any },
         });
+      }
+
+      // 3.2.2 Phase SETTINGS-07: Optional Gemini AI Rewrite for NORMAL_POST / VIDEO_POST (0 extra X API calls)
+      if (
+        (job.jobType === JobType.NORMAL_POST || job.jobType === JobType.VIDEO_POST) &&
+        typeof payload.content === "string" &&
+        payload.content.trim().length > 0
+      ) {
+        const aiMeta = payload as any;
+        if (aiMeta.aiRewriteStatus === "REWRITTEN" && typeof aiMeta.rewrittenContent === "string" && aiMeta.rewrittenContent.trim().length > 0) {
+          // Reuse already-generated text on retry / media resume (zero duplicate generation)
+          payload.content = aiMeta.rewrittenContent;
+        } else if (aiMeta.aiRewriteStatus) {
+          // Prior ATTEMPTING (crash mid-flight) / FAILED_* / SKIPPED_* -> NEVER regenerate, fall back to original
+        } else if (account.autoAiRewriteEnabled) {
+          const encGeminiKey = account.user?.geminiApiKey ? String(account.user.geminiApiKey).trim() : "";
+          const aiModel = getGeminiRewriteModel();
+          if (!encGeminiKey) {
+            aiMeta.aiRewriteStatus = "SKIPPED_NO_KEY";
+            aiMeta.aiRewriteModel = aiModel;
+            if (typeof prisma.postJob?.update === "function") {
+              await prisma.postJob.update({
+                where: { id: job.id },
+                data: { payload: payload as any },
+              }).catch(() => {});
+            }
+          } else {
+            // Persist ATTEMPTING before external call so mid-flight crash never causes duplicate billing
+            aiMeta.aiRewriteStatus = "ATTEMPTING";
+            aiMeta.aiRewriteAttemptedAt = new Date().toISOString();
+            aiMeta.aiRewriteModel = aiModel;
+            if (typeof prisma.postJob?.update === "function") {
+              await prisma.postJob.update({
+                where: { id: job.id },
+                data: { payload: payload as any },
+              }).catch(() => {});
+            }
+
+            let rawGeminiKey = "";
+            try {
+              rawGeminiKey = decryptSecret(encGeminiKey);
+            } catch {
+              rawGeminiKey = "";
+            }
+
+            const rewriteRes = await rewritePostTextWithGemini({
+              originalText: payload.content,
+              apiKey: rawGeminiKey,
+              level: account.user?.aiRewriteLevel ?? "standard",
+              model: aiModel,
+              fetchImpl: options.aiRewriteFetchMock,
+            });
+
+            aiMeta.aiRewriteStatus = rewriteRes.status;
+            aiMeta.aiRewriteModel = rewriteRes.model;
+            if (rewriteRes.errorReason) {
+              aiMeta.aiRewriteErrorReason = rewriteRes.errorReason;
+            }
+            if (rewriteRes.usedRewrite) {
+              aiMeta.rewrittenContent = rewriteRes.content;
+              payload.content = rewriteRes.content;
+            }
+
+            if (typeof prisma.postJob?.update === "function") {
+              await prisma.postJob.update({
+                where: { id: job.id },
+                data: { payload: payload as any },
+              }).catch(() => {});
+            }
+
+            // Re-check latest account state & global kill-switch after AI call before posting to X
+            if (!isXDispatchEnabled()) {
+              await markJobFailed(job.id, {
+                errorCode: "DISPATCH_BLOCKED",
+                errorMessage: "AIリライト完了後に全体送信停止ガードを検知したため送信を中止しました。",
+              }, prisma);
+              result.skippedCount++;
+              continue;
+            }
+            if (typeof prisma.xAccount?.findUnique === "function") {
+              const latestAcc = await prisma.xAccount.findUnique({
+                where: { id: account.id },
+                select: { isActive: true, normalPostEnabled: true },
+              }).catch(() => null);
+              if (latestAcc && (!latestAcc.isActive || !latestAcc.normalPostEnabled)) {
+                await markJobFailed(job.id, {
+                  errorCode: !latestAcc.isActive ? "ACCOUNT_INACTIVE" : "ACCOUNT_AUTO_POST_DISABLED",
+                  errorMessage: "AIリライト完了後にアカウント停止または自動投稿OFFを検知したため送信を中止しました。",
+                }, prisma);
+                result.skippedCount++;
+                continue;
+              }
+            }
+          }
+        }
       }
 
       const quoteId = job.jobType === JobType.QUOTE_POST ? (payload.targetTweetId || undefined) : undefined;
