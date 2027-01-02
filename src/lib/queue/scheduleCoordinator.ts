@@ -76,8 +76,19 @@ export async function coordinateDailySchedule(
 
   const accountMeta = await prisma.xAccount.findUnique({
     where: { id: xAccountId },
-    select: { scheduleSlots: true, replyTemplate: true, normalPostOrder: true, normalPostFluctuation: true },
+    select: { isActive: true, normalPostEnabled: true, scheduleSlots: true, replyTemplate: true, normalPostOrder: true, normalPostFluctuation: true },
   });
+
+  if (!accountMeta || !accountMeta.isActive || !accountMeta.normalPostEnabled) {
+    return {
+      xAccountId,
+      dateJst: jstDateStringYmd,
+      totalSlots: 0,
+      scheduledCount: 0,
+      skippedCount: 0,
+      results: [],
+    };
+  }
 
   if (accountMeta) {
     if (accountMeta.normalPostOrder) {

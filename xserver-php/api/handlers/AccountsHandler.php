@@ -235,6 +235,58 @@ final class XDriverAccountsHandler
         XDriverHttp::json(XDriverHttp::sanitizeAccount($row, $user));
     }
 
+    /**
+     * Cancels ONLY unstarted PENDING auto-post parent jobs (NORMAL_POST / VIDEO_POST)
+     * and any PENDING child jobs referencing those cancelled parents.
+     * NEVER touches PROCESSING jobs, COMPLETED jobs, reply/LINE/cleanup jobs, or stock consumption.
+     * Must be called inside an active PDO transaction.
+     */
+    private static function cancelPendingAutoPostJobsTx(PDO $pdo, string $accountId, string $now): int
+    {
+        $sel = $pdo->prepare(
+            "SELECT `id` FROM `PostJob`
+             WHERE `xAccountId` = ?
+               AND `status` = 'PENDING'
+               AND `jobType` IN ('NORMAL_POST', 'VIDEO_POST')
+             FOR UPDATE"
+        );
+        $sel->execute([$accountId]);
+        $parentIds = array_column($sel->fetchAll(PDO::FETCH_ASSOC), 'id');
+        if (empty($parentIds)) {
+            return 0;
+        }
+
+        $ph = implode(',', array_fill(0, count($parentIds), '?'));
+        $cancelParents = $pdo->prepare(
+            "UPDATE `PostJob`
+             SET `status` = 'SKIPPED',
+                 `errorCode` = 'CANCELLED_BY_AUTO_POST_OFF',
+                 `errorMessage` = '自動投稿マスターOFFにより未着手予約ジョブをキャンセルしました。',
+                 `updatedAt` = ?
+             WHERE `xAccountId` = ?
+               AND `status` = 'PENDING'
+               AND `id` IN ({$ph})"
+        );
+        $cancelParents->execute(array_merge([$now, $accountId], $parentIds));
+        $cancelledCount = (int)$cancelParents->rowCount();
+
+        // Also cancel any PENDING child jobs depending strictly on the cancelled parent jobs
+        $cancelChildren = $pdo->prepare(
+            "UPDATE `PostJob`
+             SET `status` = 'SKIPPED',
+                 `errorCode` = 'CANCELLED_BY_PARENT_OFF',
+                 `errorMessage` = '親投稿ジョブの停止により未着手の子ジョブをキャンセルしました。',
+                 `updatedAt` = ?
+             WHERE `xAccountId` = ?
+               AND `status` = 'PENDING'
+               AND `parentJobId` IN ({$ph})"
+        );
+        $cancelChildren->execute(array_merge([$now, $accountId], $parentIds));
+        $cancelledCount += (int)$cancelChildren->rowCount();
+
+        return $cancelledCount;
+    }
+
     public static function updateAccount(PDO $pdo, array $user, string $accountId): void
     {
         $userId = (string)$user['id'];
@@ -317,19 +369,39 @@ final class XDriverAccountsHandler
             }
         }
 
+        $cancelledJobsCount = 0;
+        $turningAutoPostOff = array_key_exists('normalPostEnabled', $body) && !$body['normalPostEnabled'];
+
         if (!empty($sets)) {
+            $now = XDriverHttp::nowUtcDb();
             $sets[] = '`updatedAt` = ?';
-            $vals[] = XDriverHttp::nowUtcDb();
+            $vals[] = $now;
             $vals[] = $accountId;
             $vals[] = $userId;
             $sql = 'UPDATE `XAccount` SET ' . implode(', ', $sets) . ' WHERE `id` = ? AND `userId` = ?';
-            $pdo->prepare($sql)->execute($vals);
+
+            if ($turningAutoPostOff) {
+                $pdo->beginTransaction();
+                try {
+                    $pdo->prepare($sql)->execute($vals);
+                    $cancelledJobsCount = self::cancelPendingAutoPostJobsTx($pdo, $accountId, $now);
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $e;
+                }
+            } else {
+                $pdo->prepare($sql)->execute($vals);
+            }
         }
 
-        // Sync schedule via fixed Node CLI bridge only when dispatch is enabled AND schedule/ON-OFF changed
-        $scheduleTouched = array_key_exists('scheduleSlots', $body) || array_key_exists('scheduleConfig', $body) || array_key_exists('normalPostEnabled', $body);
+        // Sync schedule via fixed Node CLI bridge only when dispatch is enabled AND schedule/ON changed
+        $turningAutoPostOn = array_key_exists('normalPostEnabled', $body) && (bool)$body['normalPostEnabled'];
+        $scheduleTouched = array_key_exists('scheduleSlots', $body) || array_key_exists('scheduleConfig', $body) || $turningAutoPostOn;
         $syncStatus = null;
-        if ($scheduleTouched && XDriverDb::isXDispatchEnabled()) {
+        if ($scheduleTouched && !$turningAutoPostOff && XDriverDb::isXDispatchEnabled()) {
             $syncRes = XDriverNodeCliBridge::invoke('sync-schedule', [
                 'userId' => $userId,
                 'accountId' => $accountId,
@@ -339,6 +411,9 @@ final class XDriverAccountsHandler
 
         $updated = XDriverSecurity::requireOwnedAccount($pdo, $accountId, $userId);
         $out = XDriverHttp::sanitizeAccount($updated, $user);
+        if ($turningAutoPostOff) {
+            $out['cancelledJobsCount'] = $cancelledJobsCount;
+        }
         if ($syncStatus !== null) {
             $out['scheduleSync'] = $syncStatus;
         }
@@ -600,7 +675,10 @@ final class XDriverAccountsHandler
 
     /**
      * POST /api/global-settings/apply — Bulk settings & Phase 8-38 bulk normalPostEnabled ON/OFF.
-     * Strictly updates ONLY owned accounts and ONLY explicitly checked fields (`isActive` untouched!).
+     * Supports BOTH standard `fields` payload AND legacy top-level `apply*`/`bulkAutoPostMode` format.
+     * Rejects unknown keys, invalid values, and contradicting mixed payloads before updating.
+     * Strictly updates ONLY owned accounts and ONLY explicitly specified fields (`isActive` untouched!).
+     * On normalPostEnabled=false, atomically cancels PENDING auto-post jobs in the same transaction.
      */
     public static function applyGlobalSettings(PDO $pdo, array $user): void
     {
@@ -612,59 +690,191 @@ final class XDriverAccountsHandler
         )));
 
         if (empty($accountIds)) {
-            XDriverHttp::json(['error' => '適用対象のアカウントを1件以上選択してください。'], 400);
+            XDriverHttp::json([
+                'success' => false,
+                'totalCount' => 0,
+                'successCount' => 0,
+                'failedCount' => 0,
+                'results' => [],
+                'error' => '適用対象のアカウントを1件以上選択してください。',
+            ], 400);
         }
 
+        $allowedFields = ['normalPostEnabled', 'postingApiProvider', 'normalPostOrder', 'normalPostFluctuation'];
+        $resolved = [];
+
+        // 1. Parse standard `fields` object
+        if (array_key_exists('fields', $body)) {
+            if (!is_array($body['fields'])) {
+                XDriverHttp::json(['success' => false, 'error' => 'fields の形式が不正です。'], 400);
+            }
+            foreach ($body['fields'] as $k => $v) {
+                if (!in_array($k, $allowedFields, true)) {
+                    XDriverHttp::json(['success' => false, 'error' => "許可されていない設定項目です: {$k}"], 400);
+                }
+                $resolved[$k] = $v;
+            }
+        }
+
+        // 2. Parse legacy top-level format (compatibility) & reject contradictions
+        $assignCompat = static function (string $key, mixed $value) use (&$resolved): void {
+            if (array_key_exists($key, $resolved) && $resolved[$key] !== $value) {
+                XDriverHttp::json([
+                    'success' => false,
+                    'error' => "新旧リクエスト形式で設定値が矛盾しています: {$key}",
+                ], 400);
+            }
+            $resolved[$key] = $value;
+        };
+
+        if (!empty($body['applyPostingApiProvider']) && array_key_exists('postingApiProvider', $body)) {
+            $assignCompat('postingApiProvider', $body['postingApiProvider']);
+        }
+        if (!empty($body['applyNormalPostOrder']) && array_key_exists('normalPostOrder', $body)) {
+            $assignCompat('normalPostOrder', $body['normalPostOrder']);
+        }
+        if (!empty($body['applyNormalPostFluctuation']) && array_key_exists('normalPostFluctuation', $body)) {
+            $assignCompat('normalPostFluctuation', $body['normalPostFluctuation']);
+        }
+        if (array_key_exists('bulkAutoPostMode', $body)) {
+            $bulkMode = (string)$body['bulkAutoPostMode'];
+            if ($bulkMode === 'ON') {
+                $assignCompat('normalPostEnabled', true);
+            } elseif ($bulkMode === 'OFF') {
+                $assignCompat('normalPostEnabled', false);
+            } elseif ($bulkMode !== 'NO_CHANGE' && $bulkMode !== 'UNCHANGED' && $bulkMode !== '') {
+                XDriverHttp::json(['success' => false, 'error' => 'bulkAutoPostMode の値が不正です。'], 400);
+            }
+        }
+
+        if (empty($resolved)) {
+            XDriverHttp::json([
+                'success' => false,
+                'totalCount' => count($accountIds),
+                'successCount' => 0,
+                'failedCount' => count($accountIds),
+                'results' => [],
+                'error' => '一括適用する設定項目を1つ以上選択してください。',
+            ], 400);
+        }
+
+        // 3. Strict validation (false and 0 are valid explicit values!)
         $sets = [];
         $vals = [];
 
-        if (!empty($body['applyPostingApiProvider']) && in_array($body['postingApiProvider'] ?? '', ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)) {
+        if (array_key_exists('normalPostEnabled', $resolved)) {
+            if (!is_bool($resolved['normalPostEnabled'])) {
+                XDriverHttp::json(['success' => false, 'error' => 'normalPostEnabled は true/false で指定してください。'], 400);
+            }
+            $sets[] = '`normalPostEnabled` = ?';
+            $vals[] = $resolved['normalPostEnabled'] ? 1 : 0;
+        }
+        if (array_key_exists('postingApiProvider', $resolved)) {
+            $prov = (string)$resolved['postingApiProvider'];
+            if (!is_string($resolved['postingApiProvider']) || !in_array($prov, ['OFFICIAL', 'TWITTER_APIS', 'TWITTERAPI_IO'], true)) {
+                XDriverHttp::json(['success' => false, 'error' => 'postingApiProvider の値が不正です。'], 400);
+            }
             $sets[] = '`postingApiProvider` = ?';
-            $vals[] = (string)$body['postingApiProvider'];
+            $vals[] = $prov;
         }
-        if (!empty($body['applyNormalPostOrder']) && in_array($body['normalPostOrder'] ?? '', ['SEQUENTIAL', 'RANDOM'], true)) {
+        if (array_key_exists('normalPostOrder', $resolved)) {
+            $ord = (string)$resolved['normalPostOrder'];
+            if (!is_string($resolved['normalPostOrder']) || !in_array($ord, ['SEQUENTIAL', 'RANDOM'], true)) {
+                XDriverHttp::json(['success' => false, 'error' => 'normalPostOrder の値が不正です。'], 400);
+            }
             $sets[] = '`normalPostOrder` = ?';
-            $vals[] = (string)$body['normalPostOrder'];
+            $vals[] = $ord;
         }
-        if (!empty($body['applyNormalPostFluctuation']) && isset($body['normalPostFluctuation']) && is_numeric($body['normalPostFluctuation'])) {
-            $fluct = max(0, min(60, (int)$body['normalPostFluctuation']));
+        if (array_key_exists('normalPostFluctuation', $resolved)) {
+            $rawFluct = $resolved['normalPostFluctuation'];
+            if (!is_int($rawFluct) && !(is_float($rawFluct) && floor($rawFluct) === $rawFluct) && !(is_string($rawFluct) && preg_match('/^-?\d+$/', $rawFluct))) {
+                XDriverHttp::json(['success' => false, 'error' => 'normalPostFluctuation は整数で指定してください。'], 400);
+            }
+            $fluct = (int)$rawFluct;
+            if ($fluct < 0 || $fluct > 60) {
+                XDriverHttp::json(['success' => false, 'error' => 'normalPostFluctuation は 0〜60 の範囲で指定してください。'], 400);
+            }
             $sets[] = '`normalPostFluctuation` = ?';
             $vals[] = $fluct;
         }
 
-        // Phase 8-38: Bulk auto-post ON/OFF — modifies ONLY `normalPostEnabled`, NEVER `isActive`!
-        $bulkMode = (string)($body['bulkAutoPostMode'] ?? 'NO_CHANGE');
-        if ($bulkMode === 'ON' || $bulkMode === 'OFF') {
-            $sets[] = '`normalPostEnabled` = ?';
-            $vals[] = $bulkMode === 'ON' ? 1 : 0;
-        }
-
-        if (empty($sets)) {
-            XDriverHttp::json(['error' => '一括適用する設定項目を1つ以上選択してください。'], 400);
-        }
-
+        $now = XDriverHttp::nowUtcDb();
         $sets[] = '`updatedAt` = ?';
-        $vals[] = XDriverHttp::nowUtcDb();
+        $vals[] = $now;
 
         $ph = implode(',', array_fill(0, count($accountIds), '?'));
         $ownStmt = $pdo->prepare("SELECT `id`, `handle` FROM `XAccount` WHERE `userId` = ? AND `id` IN ({$ph})");
         $ownStmt->execute(array_merge([$userId], $accountIds));
-        $ownedRows = $ownStmt->fetchAll();
-
-        if (empty($ownedRows)) {
-            XDriverHttp::json(['error' => '対象アカウントの所有権を確認できませんでした。'], 403);
+        $ownedMap = [];
+        foreach ($ownStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $ownedMap[(string)$r['id']] = (string)$r['handle'];
         }
 
-        $ownedIds = array_column($ownedRows, 'id');
-        $ownedPh = implode(',', array_fill(0, count($ownedIds), '?'));
-        $sql = 'UPDATE `XAccount` SET ' . implode(', ', $sets) . " WHERE `userId` = ? AND `id` IN ({$ownedPh})";
-        $pdo->prepare($sql)->execute(array_merge($vals, [$userId], $ownedIds));
+        $turningOff = array_key_exists('normalPostEnabled', $resolved) && $resolved['normalPostEnabled'] === false;
+        $turningOn = array_key_exists('normalPostEnabled', $resolved) && $resolved['normalPostEnabled'] === true;
+
+        $results = [];
+        $successCount = 0;
+        $failedCount = 0;
+        $totalCancelledJobs = 0;
+
+        foreach ($accountIds as $accId) {
+            if (!isset($ownedMap[$accId])) {
+                $failedCount++;
+                $results[] = [
+                    'accountId' => $accId,
+                    'handle' => $accId,
+                    'success' => false,
+                    'error' => '対象アカウントの所有権を確認できませんでした。',
+                ];
+                continue;
+            }
+
+            $handle = $ownedMap[$accId];
+            try {
+                $cancelledForAcc = 0;
+                $pdo->beginTransaction();
+                $sql = 'UPDATE `XAccount` SET ' . implode(', ', $sets) . ' WHERE `userId` = ? AND `id` = ?';
+                $pdo->prepare($sql)->execute(array_merge($vals, [$userId, $accId]));
+                if ($turningOff) {
+                    $cancelledForAcc = self::cancelPendingAutoPostJobsTx($pdo, $accId, $now);
+                }
+                $pdo->commit();
+
+                if ($turningOn && XDriverDb::isXDispatchEnabled()) {
+                    XDriverNodeCliBridge::invoke('sync-schedule', ['userId' => $userId, 'accountId' => $accId]);
+                }
+
+                $successCount++;
+                $totalCancelledJobs += $cancelledForAcc;
+                $results[] = [
+                    'accountId' => $accId,
+                    'handle' => $handle,
+                    'success' => true,
+                    'cancelledJobsCount' => $cancelledForAcc,
+                ];
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $failedCount++;
+                $results[] = [
+                    'accountId' => $accId,
+                    'handle' => $handle,
+                    'success' => false,
+                    'error' => '更新処理中にエラーが発生しました。',
+                ];
+            }
+        }
 
         XDriverHttp::json([
-            'success' => true,
-            'updatedCount' => count($ownedIds),
-            'failedCount' => count($accountIds) - count($ownedIds),
-            'updatedAccountIds' => $ownedIds,
-        ]);
+            'success' => $failedCount === 0,
+            'totalCount' => count($accountIds),
+            'successCount' => $successCount,
+            'failedCount' => $failedCount,
+            'cancelledJobsCount' => $totalCancelledJobs,
+            'updatedFields' => array_keys($resolved),
+            'results' => $results,
+        ], $failedCount === 0 ? 200 : 207);
     }
 }

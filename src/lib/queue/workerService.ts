@@ -550,7 +550,7 @@ export async function runJobWorkerCycle(
           continue;
         }
 
-        if (job.jobType === JobType.NORMAL_POST && !account.normalPostEnabled) {
+        if ((job.jobType === JobType.NORMAL_POST || job.jobType === JobType.VIDEO_POST) && !account.normalPostEnabled) {
           await markJobFailed(
             job.id,
             {
