@@ -66,7 +66,7 @@ export default function GlobalSettingsPage() {
               margin: "4px 0 0 0",
             }}
           >
-            共通APIキー管理・複数アカウントへの設定一括適用
+            共通APIキー管理は「システム設定」へ移動しました。複数アカウントへの設定一括適用を行えます。
           </p>
         </div>
         <Link

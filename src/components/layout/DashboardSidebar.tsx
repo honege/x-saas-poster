@@ -12,6 +12,7 @@ import {
   HelpCircle,
   BookOpen,
   CreditCard,
+  Settings,
   LogOut,
   Menu,
   X,
@@ -140,6 +141,7 @@ export default function DashboardSidebar({ user, accounts: initialAccounts }: Si
     { name: "ご利用ガイド", href: "/guide", icon: HelpCircle, exact: true },
     { name: "API取得手順", href: "/guide/api", icon: BookOpen, exact: true },
     { name: "料金プラン", href: "/pricing", icon: CreditCard, exact: true },
+    { name: "システム設定", href: "/dashboard/system-settings", icon: Settings, exact: true },
   ];
 
   const isNavActive = (item: NavItem) => {
