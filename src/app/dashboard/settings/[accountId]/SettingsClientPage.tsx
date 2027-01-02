@@ -29,7 +29,8 @@ export default function SettingsClientPage({
   // Core Account States
   const [isActive, setIsActive] = useState(account?.isActive ?? true);
   const [dailyApiLimit, setDailyApiLimit] = useState(account?.dailyApiLimit?.toString() || "45");
-  const [lineNotifyToken, setLineNotifyToken] = useState(account?.lineNotifyToken || "");
+  const [lineNotifyToken, setLineNotifyToken] = useState("");
+  const [hasLineNotifyToken, setHasLineNotifyToken] = useState<boolean>(Boolean(account?.hasLineNotifyToken ?? account?.lineNotifyToken));
 
   // API Provider Selection (Phase 8-24: Official X API vs TwitterAPIs vs TwitterAPI.io)
   const [postingApiProvider, setPostingApiProvider] = useState<"OFFICIAL" | "TWITTER_APIS" | "TWITTERAPI_IO">(
@@ -112,7 +113,8 @@ export default function SettingsClientPage({
         if (data && !data.error) {
           setIsActive(data.isActive ?? true);
           setDailyApiLimit(data.dailyApiLimit?.toString() || "45");
-          setLineNotifyToken(data.lineNotifyToken || "");
+          setLineNotifyToken("");
+          if (data.hasLineNotifyToken !== undefined) setHasLineNotifyToken(Boolean(data.hasLineNotifyToken));
           setAutoReplyEnabled(Boolean(data.autoReplyEnabled));
           setReplyTemplate(data.replyTemplate || "");
           setReplyThreshold(data.replyThreshold?.toString() || "1000");
@@ -271,6 +273,12 @@ export default function SettingsClientPage({
         }
         setTwitterApisApiKey("");
         setTwitterApiIoApiKey("");
+        if (savedData && "hasLineNotifyToken" in savedData) {
+          setHasLineNotifyToken(Boolean(savedData.hasLineNotifyToken));
+        } else if (lineNotifyToken.trim() !== "") {
+          setHasLineNotifyToken(true);
+        }
+        setLineNotifyToken("");
         const confirmedDisplayName: string | null =
           savedData && "displayName" in savedData
             ? (savedData.displayName ?? null)
@@ -980,14 +988,31 @@ export default function SettingsClientPage({
 
           {/* LINE連携（バズ通知用） */}
           <div style={{ background: "rgba(0,0,0,0.2)", padding: "16px", borderRadius: "8px" }}>
-            <label style={{ display: "block", marginBottom: "8px", fontSize: "0.9rem", color: "#e2e8f0" }}>
-              LINEユーザーID（バズ発生時の通知受信用）
-            </label>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
+              <label style={{ fontSize: "0.9rem", color: "#e2e8f0", margin: 0 }}>
+                LINEユーザーID（バズ発生時の通知受信用）
+              </label>
+              <span
+                style={{
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: "9999px",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  background: hasLineNotifyToken ? "rgba(16, 185, 129, 0.16)" : "rgba(148, 163, 184, 0.16)",
+                  color: hasLineNotifyToken ? "#34d399" : "#94a3b8",
+                  border: `1px solid ${hasLineNotifyToken ? "rgba(16, 185, 129, 0.35)" : "rgba(148, 163, 184, 0.3)"}`,
+                }}
+              >
+                {hasLineNotifyToken ? "登録済み" : "未設定"}
+              </span>
+            </div>
             <input
               type="text"
               value={lineNotifyToken}
               onChange={(e) => setLineNotifyToken(e.target.value)}
-              placeholder="U123456789abcdef... (未設定時は空欄)"
+              placeholder={hasLineNotifyToken ? "変更する場合のみ新しいIDを入力（空欄で既存値保持）" : "U123456789abcdef... (未設定時は空欄)"}
               style={{ width: "100%", padding: "10px", borderRadius: "6px", background: "rgba(255,255,255,0.1)", color: "white", border: "none" }}
             />
             <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "6px", margin: 0 }}>

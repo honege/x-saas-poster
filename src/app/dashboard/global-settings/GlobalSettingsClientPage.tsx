@@ -99,14 +99,19 @@ export default function GlobalSettingsClientPage({
     totalCount: number;
     successCount: number;
     failedCount: number;
+    cancelledJobsCount?: number;
     error?: string;
-    results: Array<{ accountId: string; handle: string; success: boolean; error?: string }>;
+    results: Array<{ accountId: string; handle: string; success: boolean; cancelledJobsCount?: number; error?: string }>;
   } | null>(null);
 
   const hasAnyGlobalKeyInput =
     twitterApisInput.trim().length > 0 || twitterApiIoInput.trim().length > 0;
-  const hasAnyBulkFieldChecked =
-    bulkNormalPostMode !== "UNCHANGED" || applyProvider || applyOrder || applyFluctuation;
+  const changedFieldCount =
+    (bulkNormalPostMode !== "UNCHANGED" ? 1 : 0) +
+    (applyProvider ? 1 : 0) +
+    (applyOrder ? 1 : 0) +
+    (applyFluctuation ? 1 : 0);
+  const hasAnyBulkFieldChecked = changedFieldCount > 0;
   const canOpenBulkConfirm = selectedAccountIds.length > 0 && hasAnyBulkFieldChecked;
 
   const isApplyingExternalProvider =
@@ -263,11 +268,12 @@ export default function GlobalSettingsClientPage({
         totalCount: data.totalCount ?? selectedAccountIds.length,
         successCount: data.successCount ?? 0,
         failedCount: data.failedCount ?? selectedAccountIds.length,
+        cancelledJobsCount: typeof data.cancelledJobsCount === "number" ? data.cancelledJobsCount : 0,
         error: data.error,
         results: Array.isArray(data.results) ? data.results : [],
       });
 
-      if (res.ok && data.success && (data.failedCount ?? 0) === 0) {
+      if (res.ok && (data.successCount ?? 0) > 0) {
         // Refresh accounts list from server so displayed state is authoritative
         const refreshRes = await fetch("/api/global-settings").catch(() => null);
         if (refreshRes?.ok) {
@@ -1053,9 +1059,16 @@ export default function GlobalSettingsClientPage({
               }}
             >
               {applyResult.success
-                ? `✅ 一括適用が完了しました（成功: ${applyResult.successCount}件 / 失敗: ${applyResult.failedCount}件）`
-                : `❌ 一括適用でエラーが発生しました（成功: ${applyResult.successCount}件 / 失敗: ${applyResult.failedCount}件）`}
+                ? `✅ 一括適用が完了しました（対象: ${applyResult.totalCount}件 / 成功: ${applyResult.successCount}件 / 失敗: ${applyResult.failedCount}件）`
+                : applyResult.successCount > 0
+                ? `⚠️ 一部アカウントの適用に失敗しました（対象: ${applyResult.totalCount}件 / 成功: ${applyResult.successCount}件 / 失敗: ${applyResult.failedCount}件）`
+                : `❌ 一括適用でエラーが発生しました（対象: ${applyResult.totalCount}件 / 成功: ${applyResult.successCount}件 / 失敗: ${applyResult.failedCount}件）`}
             </div>
+            {(applyResult.cancelledJobsCount ?? 0) > 0 && (
+              <div style={{ color: "#cbd5e1", fontSize: "0.8rem", marginBottom: "6px" }}>
+                未着手の自動投稿予約ジョブ {applyResult.cancelledJobsCount}件 を安全にキャンセルしました。
+              </div>
+            )}
             {applyResult.error && (
               <div style={{ color: "#fca5a5", marginBottom: "6px" }}>
                 {applyResult.error}
@@ -1128,7 +1141,7 @@ export default function GlobalSettingsClientPage({
 
             <div style={{ marginBottom: "16px", fontSize: "0.86rem" }}>
               <div style={{ color: "#94a3b8", marginBottom: "4px" }}>
-                変更する設定項目と適用後の値:
+                変更する設定項目（{changedFieldCount}項目）と適用後の値:
               </div>
               <ul
                 style={{
