@@ -420,10 +420,15 @@ select {
 }
 
 .hero-title {
-  font-size: 3.2rem;
+  font-size: clamp(1.75rem, 6vw, 3rem);
   font-weight: 800;
   margin-bottom: 20px;
-  line-height: 1.2;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .hero-subtitle {
@@ -817,12 +822,14 @@ select {
 
 .proof-grid {
   list-style: none;
-  padding: 0 16px;
-  margin: 0 auto 32px;
+  padding: 0;
+  margin: 0 auto 24px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  max-width: 880px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 680px;
+  box-sizing: border-box;
 }
 
 .video-placeholder {
@@ -911,8 +918,9 @@ select {
     width: 100%;
   }
   .proof-grid {
-    grid-template-columns: repeat(2, 1fr);
-    margin-bottom: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 18px;
+    gap: 8px;
   }
   .dashboard-main-container {
     padding: 14px 12px 28px !important;

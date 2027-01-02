@@ -18,7 +18,7 @@ export default function Footer() {
             X-Driver
           </h3>
           <p style={{ fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '16px' }}>
-            X（旧Twitter）の自動化・運用効率化をサポートするクラウドサービス。複数アカウントの管理からAIを活用した自動バズ生成まで、すべてを一つのプラットフォームで。
+            X（旧Twitter）の複数アカウント運用を効率化するクラウドサービス。アカウント一括管理、CSVストック自動投稿、AIリライトまで一つのプラットフォームで。
           </p>
           <p style={{ fontSize: '0.8rem' }}>
             © {new Date().getFullYear()} X-Driver. All rights reserved.

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     default: "X-Driver | X(旧Twitter)自動投稿・収益化自動運転システム",
     template: "%s | X-Driver",
   },
-  description: "X(旧Twitter)の複数アカウント運用・収益化を24時間完全自動化する「X-Driver」。最大30アカウントの一括管理、CSVによる1000件の一括予約、ターゲットのバズ検知引用リポスト、アフィリエイト用の自動追撃リプライなど、Xマーケティングに必要な機能をすべて搭載した最強の自動投稿ツールです。",
+  description: "X(旧Twitter)の複数アカウント自動投稿・運用効率化システム。CSVストック登録、テキストA/Bライン、画像・動画投稿、AIリライト、自動自己リプに対応。",
   keywords: ["X自動投稿", "Twitter自動運転", "X収益化", "自動リポスト", "自動リプライ", "複数アカウント管理", "SNSマーケティング", "X-Driver"],
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -42,7 +42,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "X-Driver | X(旧Twitter)自動投稿・収益化自動運転システム",
-    description: "X(旧Twitter)の複数アカウント運用・収益化を24時間完全自動化する「X-Driver」。最大30アカウント一括管理、CSV一括予約、バズ検知引用投稿、自己リプ機能を搭載。",
+    description: "X(旧Twitter)の複数アカウント自動投稿・運用効率化システム。CSVストック登録、テキストA/Bライン、画像・動画投稿、AIリライト、自動自己リプに対応。",
     url: "https://x-driver.toolking.jp",
     siteName: "X-Driver",
     locale: "ja_JP",
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "X-Driver | X(旧Twitter)自動投稿・収益化自動運転システム",
-    description: "X(旧Twitter)の複数アカウント運用・収益化を24時間完全自動化する「X-Driver」。最大30アカウント一括管理、CSV一括予約、バズ検知引用投稿、自己リプ機能を搭載。",
+    description: "X(旧Twitter)の複数アカウント自動投稿・運用効率化システム。CSVストック登録、テキストA/Bライン、画像・動画投稿、AIリライト、自動自己リプに対応。",
   },
 };
 
