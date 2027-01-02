@@ -46,7 +46,6 @@ const PLANS: PlanDef[] = [
       { label: "連携アカウント", value: "1個", available: true },
       { label: "ストック上限", value: "10個", available: true },
       { label: "AIリライト生成", value: "利用不可", available: false, note: "準備中" },
-      { label: "単発予約投稿", value: "利用不可", available: false, note: "準備中" },
     ],
   },
   {
@@ -62,7 +61,6 @@ const PLANS: PlanDef[] = [
       { label: "連携アカウント", value: "3個", available: true },
       { label: "ストック上限", value: "100個", available: true },
       { label: "AIリライト生成", value: "100回 / 月", available: true, note: "準備中" },
-      { label: "単発予約投稿", value: "5個待ちまで", available: true, note: "準備中" },
     ],
   },
   {
@@ -78,7 +76,6 @@ const PLANS: PlanDef[] = [
       { label: "連携アカウント", value: "10個", available: true },
       { label: "ストック上限", value: "500個", available: true },
       { label: "AIリライト生成", value: "500回 / 月", available: true, note: "準備中" },
-      { label: "単発予約投稿", value: "10個待ちまで", available: true, note: "準備中" },
     ],
   },
   {
@@ -94,7 +91,6 @@ const PLANS: PlanDef[] = [
       { label: "連携アカウント", value: "20個", available: true },
       { label: "ストック上限", value: "700個", available: true },
       { label: "AIリライト生成", value: "700回 / 月", available: true, note: "準備中" },
-      { label: "単発予約投稿", value: "20個待ちまで", available: true, note: "準備中" },
     ],
   },
   {
@@ -110,7 +106,6 @@ const PLANS: PlanDef[] = [
       { label: "連携アカウント", value: "30個", available: true },
       { label: "ストック上限", value: "1000個", available: true },
       { label: "AIリライト生成", value: "1000回 / 月", available: true, note: "準備中" },
-      { label: "単発予約投稿", value: "30個待ちまで", available: true, note: "準備中" },
     ],
   },
 ];
